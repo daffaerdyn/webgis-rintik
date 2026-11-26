@@ -6,7 +6,6 @@
 /* Hallmark · answered F15 · unified container width, token-bound palette, and tactile button states across landing and map routes */
 
 @import "tailwindcss";
-@import "leaflet/dist/leaflet.css";
 
 :root {
   /* Core Palette (Locked User Specification) */
@@ -58,7 +57,7 @@
 
   /* 5 Kategori Resmi UMKM RINTIK */
   --cat-kuliner: #E11D74;         /* Magenta/Pink-Red — Kuliner */
-  --cat-fashion: #FF8F00;         /* Oranye — Fashion */
+  --cat-fashion: #0EA5E9;         /* Biru Muda — Fashion */
   --cat-jasa: #000000;            /* Hitam/Charcoal — Jasa */
   --cat-kerajinan: #2E8B3C;       /* Hijau Daun — Kerajinan */
   --cat-teknologi: #2538B8;       /* Biru Indigo/Royal — Teknologi */
@@ -144,6 +143,44 @@ html, body {
   outline-offset: 2px;
 }
 
+::selection {
+  background-color: var(--color-primary);
+  color: var(--ink-primary);
+}
+
+input, textarea {
+  caret-color: var(--brand-orange);
+}
+
+.rintik-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-cream) transparent;
+}
+
+.rintik-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.rintik-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.rintik-scroll::-webkit-scrollbar-thumb {
+  background-color: var(--border-cream);
+  border-radius: 9999px;
+}
+
+.rintik-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: var(--brand-orange);
+}
+
+.rintik-scroll::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 button:active, a:active {
   transform: scale(0.98);
 }
@@ -166,8 +203,42 @@ button:disabled, input:disabled, select:disabled, textarea:disabled {
   }
 }
 
+@keyframes dropdownIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-dropdown-in {
+  animation: dropdownIn 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-scroll-bounce {
+  .animate-scroll-bounce,
+  .animate-dropdown-in {
     animation: none;
   }
+}
+
+/* MapLibre GL JS Popup & Attribution Alignment */
+.maplibregl-popup-content {
+  border-radius: 14px;
+  padding: 8px 12px;
+  box-shadow: var(--shadow-chart-card);
+  border: 1px solid var(--border-subtle);
+  font-family: var(--font-sans);
+}
+
+.maplibregl-popup-close-button {
+  padding: 4px 8px;
+  color: var(--ink-muted);
+}
+
+.maplibregl-ctrl-attrib.maplibregl-compact {
+  margin: 0 8px 8px 0;
 }

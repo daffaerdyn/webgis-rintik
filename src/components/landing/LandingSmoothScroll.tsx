@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, type ReactNode } from "react";
+import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { ScrollSmoother } from "gsap/ScrollSmoother";
@@ -13,6 +13,17 @@ if (typeof window !== "undefined") {
   });
 }
 
+const LandingScrollContext = createContext<number>(0);
+
+/**
+ * Returns a positive revision number once `LandingSmoothScroll` has initialized
+ * (either native scroll on touch devices or `ScrollSmoother` on desktop).
+ * Child `ScrollTrigger` hooks depend on this so `ScrollSmoother` is always created first.
+ */
+export function useLandingScrollVersion(): number {
+  return useContext(LandingScrollContext);
+}
+
 interface LandingSmoothScrollProps {
   children: ReactNode;
 }
@@ -20,12 +31,65 @@ interface LandingSmoothScrollProps {
 export function LandingSmoothScroll({ children }: LandingSmoothScrollProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const [scrollVersion, setScrollVersion] = useState(0);
 
   useGSAP(
     () => {
       if (!wrapperRef.current || !contentRef.current) return;
 
       let isDisposed = false;
+
+      const isTouchPrimary =
+        ScrollTrigger.isTouch === 1 ||
+        window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+
+      const onLoaderDismissed = () => {
+        if (!isDisposed) {
+          ScrollTrigger.refresh();
+          window.dispatchEvent(new Event("rintik:scroll-update"));
+        }
+      };
+
+      window.addEventListener("rintik:loader-dismissed", onLoaderDismissed);
+
+      if (typeof document !== "undefined" && document.fonts?.ready) {
+        document.fonts.ready.then(() => {
+          if (!isDisposed) {
+            ScrollTrigger.refresh();
+            window.dispatchEvent(new Event("rintik:scroll-update"));
+          }
+        });
+      }
+
+      // On touch phones/tablets, avoid ScrollSmoother's scrollerProxy (which forces
+      // pinType: "transform" and triggers ResizeObserver refreshes on mobile scroll).
+      // Native window scroll lets pinned ScrollTriggers use compositor-locked position: fixed.
+      if (isTouchPrimary) {
+        let rafPending = false;
+        const onNativeScroll = () => {
+          if (rafPending) return;
+          rafPending = true;
+          window.requestAnimationFrame(() => {
+            rafPending = false;
+            if (!isDisposed) {
+              window.dispatchEvent(new Event("rintik:scroll-update"));
+            }
+          });
+        };
+
+        window.addEventListener("scroll", onNativeScroll, { passive: true });
+        queueMicrotask(() => {
+          if (!isDisposed) {
+            setScrollVersion((v) => v + 1);
+          }
+        });
+
+        return () => {
+          isDisposed = true;
+          window.removeEventListener("scroll", onNativeScroll);
+          window.removeEventListener("rintik:loader-dismissed", onLoaderDismissed);
+        };
+      }
 
       const smoother = ScrollSmoother.create({
         wrapper: wrapperRef.current,
@@ -39,16 +103,15 @@ export function LandingSmoothScroll({ children }: LandingSmoothScrollProps) {
         },
       });
 
-      if (typeof document !== "undefined" && document.fonts?.ready) {
-        document.fonts.ready.then(() => {
-          if (!isDisposed) {
-            ScrollTrigger.refresh();
-          }
-        });
-      }
+      queueMicrotask(() => {
+        if (!isDisposed) {
+          setScrollVersion((v) => v + 1);
+        }
+      });
 
       return () => {
         isDisposed = true;
+        window.removeEventListener("rintik:loader-dismissed", onLoaderDismissed);
         smoother.kill();
       };
     },
@@ -56,10 +119,12 @@ export function LandingSmoothScroll({ children }: LandingSmoothScrollProps) {
   );
 
   return (
-    <div id="smooth-wrapper" ref={wrapperRef} className="z-10">
-      <div id="smooth-content" ref={contentRef} className="bg-transparent">
-        {children}
+    <LandingScrollContext.Provider value={scrollVersion}>
+      <div id="smooth-wrapper" ref={wrapperRef} className="z-10">
+        <div id="smooth-content" ref={contentRef} className="bg-transparent">
+          {children}
+        </div>
       </div>
-    </div>
+    </LandingScrollContext.Provider>
   );
 }

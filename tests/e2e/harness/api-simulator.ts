@@ -211,7 +211,7 @@ export function simulateGetStatistics(params: {
  * Simulates GET /api/umkm/[id].
  */
 export function simulateGetUmkmDetail(id: string): ApiResponse<unknown> {
-    if (!id || !/^UMKM[0-9]+$/.test(id)) {
+    if (!id || !/^UMKM(-BGR-)?[0-9]+$/.test(id)) {
         return {
             status: 400,
             data: { success: false, message: 'ID UMKM tidak valid. Gunakan format UMKM0001.' },
@@ -423,7 +423,7 @@ export function simulateGetRouting(params: {
     let endLng = dest_lng;
 
     if (dest_id) {
-        if (!/^UMKM[0-9]+$/.test(dest_id)) {
+        if (!/^UMKM(-BGR-)?[0-9]+$/.test(dest_id)) {
             return {
                 status: 400,
                 data: { success: false, message: 'ID tujuan tidak valid' },

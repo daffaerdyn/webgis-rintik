@@ -1,20 +1,39 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { useMap } from "react-leaflet";
-import L from "leaflet";
-import type { FeatureCollection, Feature, Geometry } from "geojson";
+import { useEffect, useMemo, useRef, useState } from "react";
+import * as maplibregl from "maplibre-gl";
+import type { FeatureCollection, Feature, Geometry, Point } from "geojson";
+import { useMapLibre } from "./MapLibreCore";
 import {
-  createCanvasPinOverlay,
-  type CanvasPinItem,
-  type CanvasPinOverlayHandle,
-} from "./MapCanvasPinRenderer";
+  registerMapLibrePinSprites,
+  SCHOOL_SPRITE_ID,
+} from "./MapLibrePinSprites";
 import { isRegionMatch } from "@/lib/constants";
 
 /**
  * Cache in-memory untuk menyimpan GeoJSON yang sudah dimuat agar tidak fetch berulang kali
  */
 const geojsonMemoryCache: Record<string, FeatureCollection> = {};
+
+const WILAYAH_SOURCE_ID = "rintik-wilayah-source";
+const WILAYAH_FILL_ID = "rintik-wilayah-fill";
+const WILAYAH_LINE_ID = "rintik-wilayah-line";
+
+const HIGHLIGHT_SOURCE_ID = "rintik-highlight-source";
+const HIGHLIGHT_FILL_ID = "rintik-highlight-fill";
+const HIGHLIGHT_LINE_ID = "rintik-highlight-line";
+
+const JALAN_SOURCE_ID = "rintik-jalan-source";
+const JALAN_LINE_ID = "rintik-jalan-line";
+
+const PERMUKIMAN_SOURCE_ID = "rintik-permukiman-source";
+const PERMUKIMAN_FILL_ID = "rintik-permukiman-fill";
+const PERMUKIMAN_LINE_ID = "rintik-permukiman-line";
+
+const SEKOLAH_SOURCE_ID = "rintik-sekolah-source";
+export const SEKOLAH_LAYER_ID = "rintik-sekolah-pins-layer";
+
+const EMPTY_FC: FeatureCollection = { type: "FeatureCollection", features: [] };
 
 export interface MapGeoJSONLayersProps {
   showWilayah?: boolean;
@@ -31,24 +50,13 @@ export interface MapGeoJSONLayersProps {
   onlyShowSekolahInBuffer?: boolean;
 }
 
-/**
- * Komponen Layer Spasial GeoJSON Terakselerasi HTML5 Canvas:
- * 1. Batas Wilayah Administrasi Kota Bogor (Canvas Renderer + smoothFactor)
- * 2. Highlight Poligon Garis Putus-putus Biru (Kecamatan / Kelurahan) + Auto FitBounds
- * 3. Jaringan Jalan Kota Bogor (Canvas Renderer + smoothFactor)
- * 4. Poligon Area Permukiman (Canvas Renderer + smoothFactor)
- * 5. Titik Fasilitas Sekolah / Kampus (Retina Canvas Sprite Layer + Popup)
- */
-/**
- * Menghitung jarak geodesik bola bumi (Haversine formula) dalam meter.
- */
 function calculateDistanceMeters(
   lat1: number,
   lon1: number,
   lat2: number,
   lon2: number
 ): number {
-  const R = 6371000; // Radius bumi dalam meter
+  const R = 6371000;
   const dLat = ((lat2 - lat1) * Math.PI) / 180;
   const dLon = ((lon2 - lon1) * Math.PI) / 180;
   const a =
@@ -61,6 +69,79 @@ function calculateDistanceMeters(
   return R * c;
 }
 
+function computeGeoJSONBounds(features: Feature[]): [[number, number], [number, number]] | null {
+  let minLng = Infinity;
+  let minLat = Infinity;
+  let maxLng = -Infinity;
+  let maxLat = -Infinity;
+
+  const walk = (coords: unknown) => {
+    if (!Array.isArray(coords) || coords.length === 0) return;
+    if (typeof coords[0] === "number" && typeof coords[1] === "number") {
+      const lng = coords[0];
+      const lat = coords[1];
+      if (lng < minLng) minLng = lng;
+      if (lng > maxLng) maxLng = lng;
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+    } else {
+      for (const item of coords) walk(item);
+    }
+  };
+
+  for (const f of features) {
+    if (f.geometry && "coordinates" in f.geometry) {
+      walk(f.geometry.coordinates);
+    }
+  }
+
+  if (!Number.isFinite(minLng)) return null;
+  return [
+    [minLng, minLat],
+    [maxLng, maxLat],
+  ];
+}
+
+async function fetchGeoJson(url: string, fallbackUrl?: string): Promise<FeatureCollection | null> {
+  if (geojsonMemoryCache[url]) {
+    return geojsonMemoryCache[url];
+  }
+
+  try {
+    const res = await fetch(url);
+    if (res.ok) {
+      const json = (await res.json()) as FeatureCollection;
+      geojsonMemoryCache[url] = json;
+      return json;
+    }
+  } catch (err) {
+    console.warn(`Gagal memuat ${url}:`, err);
+  }
+
+  if (fallbackUrl) {
+    try {
+      const fallbackRes = await fetch(fallbackUrl);
+      if (fallbackRes.ok) {
+        const json = (await fallbackRes.json()) as FeatureCollection;
+        geojsonMemoryCache[url] = json;
+        return json;
+      }
+    } catch (err) {
+      console.warn(`Gagal memuat fallback ${fallbackUrl}:`, err);
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Komponen Layer Spasial GeoJSON GPU WebGL MapLibre:
+ * 1. Batas Wilayah Administrasi Kota Bogor (di bawah label)
+ * 2. Highlight Poligon Garis Putus-putus Biru (Kecamatan / Kelurahan) + Auto FitBounds
+ * 3. Jaringan Jalan Kota Bogor (lazy-load saat toggle aktif)
+ * 4. Poligon Area Permukiman (lazy-load saat toggle aktif)
+ * 5. Titik Fasilitas Sekolah / Kampus (WebGL Sprite Layer + Popup)
+ */
 export function MapGeoJSONLayers({
   showWilayah = true,
   showJalan = false,
@@ -75,140 +156,120 @@ export function MapGeoJSONLayers({
   bufferRadiusMeters,
   onlyShowSekolahInBuffer = false,
 }: MapGeoJSONLayersProps) {
-  const map = useMap();
+  const { map, isStyleReady, styleRevision, getFirstSymbolLayerId } = useMapLibre();
 
-  // State data GeoJSON
   const [wilayahData, setWilayahData] = useState<FeatureCollection | null>(null);
   const [jalanData, setJalanData] = useState<FeatureCollection | null>(null);
   const [permukimanData, setPermukimanData] = useState<FeatureCollection | null>(null);
   const [sekolahData, setSekolahData] = useState<FeatureCollection | null>(null);
 
-  // Shared HTML5 Canvas Renderer untuk seluruh poligon & garis GeoJSON
-  const canvasRendererRef = useRef<L.Canvas | null>(null);
+  const sekolahByIdRef = useRef<Map<string, Feature<Geometry>>>(new Map());
+  const schoolPopupRef = useRef<maplibregl.Popup | null>(null);
+  const onWilayahLoadedRef = useRef(onWilayahLoaded);
+  const onSchoolClickRef = useRef(onSchoolClick);
+  const bufferCenterRef = useRef(bufferCenter);
+  const hasUserSelectedRegionRef = useRef(false);
 
-  // Layer groups refs untuk manipulasi Leaflet
-  const wilayahLayerRef = useRef<L.GeoJSON | null>(null);
-  const highlightLayerRef = useRef<L.GeoJSON | null>(null);
-  const jalanLayerRef = useRef<L.GeoJSON | null>(null);
-  const permukimanLayerRef = useRef<L.GeoJSON | null>(null);
-  const sekolahOverlayRef = useRef<CanvasPinOverlayHandle<Feature<Geometry>> | null>(null);
-  const schoolPopupRef = useRef<L.Popup | null>(null);
-
-  // Helper mendapatkan instance L.Canvas bersama
-  const getSharedCanvasRenderer = (): L.Canvas => {
-    if (!canvasRendererRef.current) {
-      canvasRendererRef.current = L.canvas({ padding: 0.4 });
-    }
-    return canvasRendererRef.current;
-  };
-
-  // Helper fetcher dengan cache
-  const fetchGeoJson = async (url: string, fallbackUrl?: string): Promise<FeatureCollection | null> => {
-    if (geojsonMemoryCache[url]) {
-      return geojsonMemoryCache[url];
-    }
-
-    try {
-      const res = await fetch(url);
-      if (res.ok) {
-        const json = (await res.json()) as FeatureCollection;
-        geojsonMemoryCache[url] = json;
-        return json;
-      }
-    } catch (err) {
-      console.warn(`Gagal memuat ${url}:`, err);
-    }
-
-    if (fallbackUrl) {
-      try {
-        const fallbackRes = await fetch(fallbackUrl);
-        if (fallbackRes.ok) {
-          const json = (await fallbackRes.json()) as FeatureCollection;
-          geojsonMemoryCache[url] = json;
-          return json;
-        }
-      } catch (err) {
-        console.warn(`Gagal memuat fallback ${fallbackUrl}:`, err);
-      }
-    }
-
-    return null;
-  };
+  useEffect(() => {
+    onWilayahLoadedRef.current = onWilayahLoaded;
+    onSchoolClickRef.current = onSchoolClick;
+    bufferCenterRef.current = bufferCenter;
+  }, [onWilayahLoaded, onSchoolClick, bufferCenter]);
 
   // 1. Muat Wilayah Administrasi Kota Bogor
   useEffect(() => {
-    if (!showWilayah) return;
+    if (!showWilayah || wilayahData) return;
 
     let isMounted = true;
-    fetchGeoJson("/data/ADMINISTRASIDESA_AR_25K_KotaBogor.geojson", "/api/layers/wilayah").then((data) => {
-      if (isMounted && data) {
-        setWilayahData(data);
-        if (onWilayahLoaded) {
-          onWilayahLoaded(data);
+    fetchGeoJson("/data/ADMINISTRASIDESA_AR_25K_KotaBogor.geojson", "/api/layers/wilayah").then(
+      (data) => {
+        if (isMounted && data) {
+          setWilayahData(data);
+          onWilayahLoadedRef.current?.(data);
         }
       }
-    });
+    );
 
     return () => {
       isMounted = false;
     };
-  }, [showWilayah, onWilayahLoaded]);
+  }, [showWilayah, wilayahData]);
 
-  // Render Base Wilayah Layer di atas HTML5 Canvas
+  // Render Base Wilayah Layer di GPU MapLibre (di bawah label basemap)
   useEffect(() => {
-    if (!map) return;
+    if (!map || !isStyleReady) return;
 
-    if (wilayahLayerRef.current) {
-      map.removeLayer(wilayahLayerRef.current);
-      wilayahLayerRef.current = null;
+    if (!showWilayah || !wilayahData) {
+      if (map.getLayer(WILAYAH_FILL_ID)) map.setLayoutProperty(WILAYAH_FILL_ID, "visibility", "none");
+      if (map.getLayer(WILAYAH_LINE_ID)) map.setLayoutProperty(WILAYAH_LINE_ID, "visibility", "none");
+      return;
     }
 
-    if (showWilayah && wilayahData) {
-      const renderer = getSharedCanvasRenderer();
-      const layer = L.geoJSON(wilayahData, {
-        style: () => ({
-          renderer,
-          smoothFactor: 1.5,
-          color: "#1e293b",
-          weight: 2,
-          opacity: 0.85,
-          fillColor: "#38bdf8",
-          fillOpacity: 0.04,
-        }),
-        interactive: false,
-      }).addTo(map);
-
-      layer.bringToBack();
-      wilayahLayerRef.current = layer;
+    if (!map.getSource(WILAYAH_SOURCE_ID)) {
+      map.addSource(WILAYAH_SOURCE_ID, {
+        type: "geojson",
+        data: wilayahData,
+        tolerance: 0.6,
+      });
     }
 
-    return () => {
-      if (wilayahLayerRef.current && map) {
-        map.removeLayer(wilayahLayerRef.current);
-        wilayahLayerRef.current = null;
-      }
-    };
-  }, [map, showWilayah, wilayahData]);
+    const beforeId = getFirstSymbolLayerId();
 
-  // 2. Render Highlight Poligon (Kecamatan / Kelurahan) dengan Garis Putus-putus Biru
+    if (!map.getLayer(WILAYAH_FILL_ID)) {
+      map.addLayer(
+        {
+          id: WILAYAH_FILL_ID,
+          type: "fill",
+          source: WILAYAH_SOURCE_ID,
+          paint: {
+            "fill-color": "#38bdf8",
+            "fill-opacity": 0.04,
+          },
+        },
+        beforeId
+      );
+    } else {
+      map.setLayoutProperty(WILAYAH_FILL_ID, "visibility", "visible");
+    }
+
+    if (!map.getLayer(WILAYAH_LINE_ID)) {
+      map.addLayer(
+        {
+          id: WILAYAH_LINE_ID,
+          type: "line",
+          source: WILAYAH_SOURCE_ID,
+          paint: {
+            "line-color": "#1e293b",
+            "line-width": 1.6,
+            "line-opacity": 0.75,
+          },
+        },
+        beforeId
+      );
+    } else {
+      map.setLayoutProperty(WILAYAH_LINE_ID, "visibility", "visible");
+    }
+  }, [map, isStyleReady, showWilayah, wilayahData, styleRevision, getFirstSymbolLayerId]);
+
+  // 2. Highlight Poligon (Kecamatan / Kelurahan) dengan Garis Putus-putus Biru
   useEffect(() => {
-    if (!map) return;
-
-    if (highlightLayerRef.current) {
-      map.removeLayer(highlightLayerRef.current);
-      highlightLayerRef.current = null;
-    }
-
-    if (!wilayahData || !wilayahData.features) return;
+    if (!map || !isStyleReady) return;
 
     const isAllKec = !selectedKecamatan || selectedKecamatan === "Semua";
     const isAllKel = !selectedKelurahan || selectedKelurahan === "Semua";
 
-    if (isAllKec && isAllKel) {
-      if (fitOnSelect && wilayahLayerRef.current) {
-        const bounds = wilayahLayerRef.current.getBounds();
-        if (bounds.isValid()) {
-          map.fitBounds(bounds, { padding: [24, 24] });
+    if (!isAllKec || !isAllKel) {
+      hasUserSelectedRegionRef.current = true;
+    }
+
+    if (!wilayahData?.features || (isAllKec && isAllKel)) {
+      const src = map.getSource(HIGHLIGHT_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+      if (src) src.setData(EMPTY_FC);
+
+      if (fitOnSelect && hasUserSelectedRegionRef.current && wilayahData?.features) {
+        const bounds = computeGeoJSONBounds(wilayahData.features);
+        if (bounds) {
+          map.fitBounds(bounds, { padding: 28, duration: 600 });
         }
       }
       return;
@@ -216,8 +277,12 @@ export function MapGeoJSONLayers({
 
     const matchingFeatures = wilayahData.features.filter((f) => {
       const p = (f.properties || {}) as Record<string, unknown>;
-      const fKec = String(p.nama_kecamatan || p.kecamatan || p.WADMKC || p.KECAMATAN || p.Kecamatan || p.NAMOBJ || "").trim();
-      const fKel = String(p.nama_kelurahan || p.kelurahan || p.WADMKD || p.KELURAHAN || p.Kelurahan || p.DESA || p.desa || "").trim();
+      const fKec = String(
+        p.nama_kecamatan || p.kecamatan || p.WADMKC || p.KECAMATAN || p.Kecamatan || p.NAMOBJ || ""
+      ).trim();
+      const fKel = String(
+        p.nama_kelurahan || p.kelurahan || p.WADMKD || p.KELURAHAN || p.Kelurahan || p.DESA || p.desa || ""
+      ).trim();
 
       const matchKec = isAllKec || isRegionMatch(fKec, selectedKecamatan);
       const matchKel = isAllKel || isRegionMatch(fKel, selectedKelurahan);
@@ -227,274 +292,310 @@ export function MapGeoJSONLayers({
       return false;
     });
 
-    if (matchingFeatures.length > 0) {
-      const renderer = getSharedCanvasRenderer();
-      const featureCollection: FeatureCollection = {
-        type: "FeatureCollection",
-        features: matchingFeatures,
-      };
-      const highlightGeoJson = L.geoJSON(featureCollection, {
-        style: () => ({
-          renderer,
-          smoothFactor: 1.0,
-          color: "#0284c7",
-          weight: 4,
-          opacity: 1,
-          fillColor: "#38bdf8",
-          fillOpacity: 0.25,
-          dashArray: "4, 4",
-        }),
-        interactive: false,
-      }).addTo(map);
-
-      highlightGeoJson.bringToFront();
-      highlightLayerRef.current = highlightGeoJson;
-
-      if (fitOnSelect) {
-        const bounds = highlightGeoJson.getBounds();
-        if (bounds.isValid()) {
-          map.fitBounds(bounds, {
-            padding: [40, 40],
-            maxZoom: 16,
-            animate: true,
-            duration: 1.2,
-          });
-        }
-      }
-    }
-
-    return () => {
-      if (highlightLayerRef.current && map) {
-        map.removeLayer(highlightLayerRef.current);
-        highlightLayerRef.current = null;
-      }
+    const fc: FeatureCollection = {
+      type: "FeatureCollection",
+      features: matchingFeatures,
     };
-  }, [map, wilayahData, selectedKecamatan, selectedKelurahan, fitOnSelect]);
 
-  // 3. Jaringan Jalan Kota Bogor (Canvas Renderer + smoothFactor)
-  useEffect(() => {
-    if (!showJalan) {
-      if (jalanLayerRef.current && map) {
-        map.removeLayer(jalanLayerRef.current);
-        jalanLayerRef.current = null;
+    if (!map.getSource(HIGHLIGHT_SOURCE_ID)) {
+      map.addSource(HIGHLIGHT_SOURCE_ID, { type: "geojson", data: fc });
+    } else {
+      (map.getSource(HIGHLIGHT_SOURCE_ID) as maplibregl.GeoJSONSource).setData(fc);
+    }
+
+    const beforeId = getFirstSymbolLayerId();
+
+    if (!map.getLayer(HIGHLIGHT_FILL_ID)) {
+      map.addLayer(
+        {
+          id: HIGHLIGHT_FILL_ID,
+          type: "fill",
+          source: HIGHLIGHT_SOURCE_ID,
+          paint: {
+            "fill-color": "#38bdf8",
+            "fill-opacity": 0.22,
+          },
+        },
+        beforeId
+      );
+    }
+
+    if (!map.getLayer(HIGHLIGHT_LINE_ID)) {
+      map.addLayer(
+        {
+          id: HIGHLIGHT_LINE_ID,
+          type: "line",
+          source: HIGHLIGHT_SOURCE_ID,
+          paint: {
+            "line-color": "#0284c7",
+            "line-width": 3.5,
+            "line-dasharray": [2, 2],
+          },
+        },
+        beforeId
+      );
+    }
+
+    if (fitOnSelect && matchingFeatures.length > 0) {
+      const bounds = computeGeoJSONBounds(matchingFeatures);
+      if (bounds) {
+        map.fitBounds(bounds, {
+          padding: 40,
+          maxZoom: 15.2,
+          duration: 750,
+        });
       }
-      return;
     }
+  }, [map, isStyleReady, wilayahData, selectedKecamatan, selectedKelurahan, fitOnSelect, styleRevision, getFirstSymbolLayerId]);
 
+  // 3. Jaringan Jalan Kota Bogor (Lazy-load hanya saat toggle aktif)
+  useEffect(() => {
+    if (!showJalan || jalanData) return;
     let isMounted = true;
-    if (!jalanData) {
-      fetchGeoJson("/data/jalan_kota_bogor_final.geojson", "/api/layers/jalan").then((data) => {
-        if (isMounted && data) {
-          setJalanData(data);
-        }
-      });
-    }
-
+    fetchGeoJson("/data/jalan_kota_bogor_final.geojson", "/api/layers/jalan").then((data) => {
+      if (isMounted && data) setJalanData(data);
+    });
     return () => {
       isMounted = false;
     };
-  }, [showJalan, jalanData, map]);
+  }, [showJalan, jalanData]);
 
   useEffect(() => {
-    if (!map) return;
+    if (!map || !isStyleReady) return;
 
-    if (jalanLayerRef.current) {
-      map.removeLayer(jalanLayerRef.current);
-      jalanLayerRef.current = null;
-    }
-
-    if (showJalan && jalanData) {
-      const renderer = getSharedCanvasRenderer();
-      const layer = L.geoJSON(jalanData, {
-        style: () => ({
-          renderer,
-          smoothFactor: 1.8,
-          color: "#64748b",
-          weight: 1.8,
-          opacity: 0.7,
-        }),
-        interactive: false,
-      }).addTo(map);
-
-      jalanLayerRef.current = layer;
-    }
-
-    return () => {
-      if (jalanLayerRef.current && map) {
-        map.removeLayer(jalanLayerRef.current);
-        jalanLayerRef.current = null;
-      }
-    };
-  }, [map, showJalan, jalanData]);
-
-  // 4. Poligon Area Permukiman (Canvas Renderer + smoothFactor 2.0 untuk 4.4MB Multipolygon)
-  useEffect(() => {
-    if (!showPermukiman) {
-      if (permukimanLayerRef.current && map) {
-        map.removeLayer(permukimanLayerRef.current);
-        permukimanLayerRef.current = null;
-      }
+    if (!showJalan || !jalanData) {
+      if (map.getLayer(JALAN_LINE_ID)) map.setLayoutProperty(JALAN_LINE_ID, "visibility", "none");
       return;
     }
 
-    let isMounted = true;
-    if (!permukimanData) {
-      fetchGeoJson(
-        "/data/permukiman_kota_bogor_final(Multipolygon).geojson",
-        "/api/layers/permukiman"
-      ).then((data) => {
-        if (isMounted && data) {
-          setPermukimanData(data);
-        }
+    if (!map.getSource(JALAN_SOURCE_ID)) {
+      map.addSource(JALAN_SOURCE_ID, {
+        type: "geojson",
+        data: jalanData,
+        tolerance: 0.6,
       });
     }
 
+    if (!map.getLayer(JALAN_LINE_ID)) {
+      map.addLayer(
+        {
+          id: JALAN_LINE_ID,
+          type: "line",
+          source: JALAN_SOURCE_ID,
+          paint: {
+            "line-color": "#64748b",
+            "line-width": 1.6,
+            "line-opacity": 0.7,
+          },
+        },
+        getFirstSymbolLayerId()
+      );
+    } else {
+      map.setLayoutProperty(JALAN_LINE_ID, "visibility", "visible");
+    }
+  }, [map, isStyleReady, showJalan, jalanData, styleRevision, getFirstSymbolLayerId]);
+
+  // 4. Poligon Area Permukiman (Lazy-load hanya saat toggle aktif + simplifikasi otomatis)
+  useEffect(() => {
+    if (!showPermukiman || permukimanData) return;
+    let isMounted = true;
+    fetchGeoJson(
+      "/data/permukiman_kota_bogor_final(Multipolygon).geojson",
+      "/api/layers/permukiman"
+    ).then((data) => {
+      if (isMounted && data) setPermukimanData(data);
+    });
     return () => {
       isMounted = false;
     };
-  }, [showPermukiman, permukimanData, map]);
+  }, [showPermukiman, permukimanData]);
 
   useEffect(() => {
-    if (!map) return;
+    if (!map || !isStyleReady) return;
 
-    if (permukimanLayerRef.current) {
-      map.removeLayer(permukimanLayerRef.current);
-      permukimanLayerRef.current = null;
+    if (!showPermukiman || !permukimanData) {
+      if (map.getLayer(PERMUKIMAN_FILL_ID)) map.setLayoutProperty(PERMUKIMAN_FILL_ID, "visibility", "none");
+      if (map.getLayer(PERMUKIMAN_LINE_ID)) map.setLayoutProperty(PERMUKIMAN_LINE_ID, "visibility", "none");
+      return;
     }
 
-    if (showPermukiman && permukimanData) {
-      const renderer = getSharedCanvasRenderer();
-      const layer = L.geoJSON(permukimanData, {
-        style: () => ({
-          renderer,
-          smoothFactor: 2.0,
-          color: "#ca8a04",
-          weight: 1,
-          fillColor: "#ca8a04",
-          fillOpacity: 0.15,
-        }),
-        interactive: false,
-      }).addTo(map);
-
-      permukimanLayerRef.current = layer;
-    }
-
-    return () => {
-      if (permukimanLayerRef.current && map) {
-        map.removeLayer(permukimanLayerRef.current);
-        permukimanLayerRef.current = null;
-      }
-    };
-  }, [map, showPermukiman, permukimanData]);
-
-  // 5. Titik Fasilitas Sekolah / Kampus (633 Titik di atas Retina Canvas Sprite Layer)
-  useEffect(() => {
-    if (!showSekolah) return;
-
-    let isMounted = true;
-    if (!sekolahData) {
-      fetchGeoJson("/data/sekolah_kota_bogor_final.geojson", "/api/layers/sekolah").then((data) => {
-        if (isMounted && data) {
-          setSekolahData(data);
-        }
+    if (!map.getSource(PERMUKIMAN_SOURCE_ID)) {
+      map.addSource(PERMUKIMAN_SOURCE_ID, {
+        type: "geojson",
+        data: permukimanData,
+        tolerance: 0.8,
       });
     }
 
+    const beforeId = getFirstSymbolLayerId();
+
+    if (!map.getLayer(PERMUKIMAN_FILL_ID)) {
+      map.addLayer(
+        {
+          id: PERMUKIMAN_FILL_ID,
+          type: "fill",
+          source: PERMUKIMAN_SOURCE_ID,
+          paint: {
+            "fill-color": "#ca8a04",
+            "fill-opacity": 0.16,
+          },
+        },
+        beforeId
+      );
+    } else {
+      map.setLayoutProperty(PERMUKIMAN_FILL_ID, "visibility", "visible");
+    }
+
+    if (!map.getLayer(PERMUKIMAN_LINE_ID)) {
+      map.addLayer(
+        {
+          id: PERMUKIMAN_LINE_ID,
+          type: "line",
+          source: PERMUKIMAN_SOURCE_ID,
+          paint: {
+            "line-color": "#ca8a04",
+            "line-width": 1,
+          },
+        },
+        beforeId
+      );
+    } else {
+      map.setLayoutProperty(PERMUKIMAN_LINE_ID, "visibility", "visible");
+    }
+  }, [map, isStyleReady, showPermukiman, permukimanData, styleRevision, getFirstSymbolLayerId]);
+
+  // 5. Titik Fasilitas Sekolah / Kampus
+  useEffect(() => {
+    if (!showSekolah || sekolahData) return;
+    let isMounted = true;
+    fetchGeoJson("/data/sekolah_kota_bogor_final.geojson", "/api/layers/sekolah").then((data) => {
+      if (isMounted && data) setSekolahData(data);
+    });
     return () => {
       isMounted = false;
     };
   }, [showSekolah, sekolahData]);
 
-  // Inisialisasi Canvas Overlay untuk Pin Sekolah
-  useEffect(() => {
-    if (!map) return;
+  const { sekolahGeoJSON, sekolahLookup } = useMemo<{
+    sekolahGeoJSON: FeatureCollection<Point>;
+    sekolahLookup: Map<string, Feature<Geometry>>;
+  }>(() => {
+    const mapLookup = new Map<string, Feature<Geometry>>();
 
-    const handle = createCanvasPinOverlay<Feature<Geometry>>(map, {
-      id: "rintik-school-pins",
-      paneName: "rintikSchoolPinPane",
-      zIndex: 560,
-      variant: "school",
-    });
-    sekolahOverlayRef.current = handle;
-
-    return () => {
-      handle.destroy();
-      sekolahOverlayRef.current = null;
-      if (schoolPopupRef.current) {
-        schoolPopupRef.current.remove();
-        schoolPopupRef.current = null;
-      }
-    };
-  }, [map]);
-
-  // Sinkronisasi data Sekolah ke Canvas Overlay (difilter hanya di dalam buffer jika onlyShowSekolahInBuffer = true)
-  useEffect(() => {
-    if (!sekolahOverlayRef.current || !map) return;
-
-    if (!showSekolah || !sekolahData || !sekolahData.features) {
-      sekolahOverlayRef.current.updateData([], null, false);
-      if (schoolPopupRef.current) {
-        schoolPopupRef.current.remove();
-        schoolPopupRef.current = null;
-      }
-      return;
+    if (!showSekolah || !sekolahData?.features) {
+      return {
+        sekolahGeoJSON: { type: "FeatureCollection", features: [] },
+        sekolahLookup: mapLookup,
+      };
     }
 
-    // Jika mode buffer aktif namun belum ada titik/radius buffer, sembunyikan semua pin sekolah
     if (onlyShowSekolahInBuffer && (!bufferCenter || !bufferRadiusMeters || bufferRadiusMeters <= 0)) {
-      sekolahOverlayRef.current.updateData([], null, false);
-      if (schoolPopupRef.current) {
-        schoolPopupRef.current.remove();
-        schoolPopupRef.current = null;
-      }
-      return;
+      return {
+        sekolahGeoJSON: { type: "FeatureCollection", features: [] },
+        sekolahLookup: mapLookup,
+      };
     }
 
-    const items: CanvasPinItem<Feature<Geometry>>[] = [];
+    const features: Feature<Point>[] = [];
     sekolahData.features.forEach((feature, idx) => {
       if (!feature.geometry || feature.geometry.type !== "Point") return;
-      const coords = (feature.geometry as unknown as { coordinates: number[] }).coordinates;
+      const coords = (feature.geometry as Point).coordinates;
       if (!coords || coords.length < 2) return;
       const [lng, lat] = coords;
       if (typeof lat !== "number" || typeof lng !== "number") return;
 
-      // Filter: hanya masukkan jika berada di dalam radius buffer
       if (onlyShowSekolahInBuffer && bufferCenter && bufferRadiusMeters && bufferRadiusMeters > 0) {
         const dist = calculateDistanceMeters(bufferCenter.lat, bufferCenter.lng, lat, lng);
-        if (dist > bufferRadiusMeters) {
-          return;
-        }
+        if (dist > bufferRadiusMeters) return;
       }
 
-      items.push({
-        id: `school-${idx}`,
-        lat,
-        lng,
-        data: feature,
+      const id = `school-${idx}`;
+      mapLookup.set(id, feature);
+      features.push({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [lng, lat] },
+        properties: { id },
       });
     });
 
-    sekolahOverlayRef.current.updateData(items, null, true, (feature) => {
-      const coords = (feature.geometry as unknown as { coordinates: number[] }).coordinates;
-      const [lng, lat] = coords;
+    return {
+      sekolahGeoJSON: { type: "FeatureCollection", features },
+      sekolahLookup: mapLookup,
+    };
+  }, [showSekolah, sekolahData, onlyShowSekolahInBuffer, bufferCenter, bufferRadiusMeters]);
+
+  const sekolahGeoJSONRef = useRef(sekolahGeoJSON);
+
+  useEffect(() => {
+    sekolahByIdRef.current = sekolahLookup;
+    sekolahGeoJSONRef.current = sekolahGeoJSON;
+  }, [sekolahLookup, sekolahGeoJSON]);
+
+  // Setup source, symbol layer, dan klik popup sekolah
+  useEffect(() => {
+    if (!map || !isStyleReady) return;
+
+    registerMapLibrePinSprites(map);
+
+    if (!map.getSource(SEKOLAH_SOURCE_ID)) {
+      map.addSource(SEKOLAH_SOURCE_ID, {
+        type: "geojson",
+        data: sekolahGeoJSONRef.current,
+      });
+    } else {
+      (map.getSource(SEKOLAH_SOURCE_ID) as maplibregl.GeoJSONSource).setData(sekolahGeoJSONRef.current);
+    }
+
+    const beforeUmkm = map.getLayer("rintik-umkm-pins-layer") ? "rintik-umkm-pins-layer" : undefined;
+
+    if (!map.getLayer(SEKOLAH_LAYER_ID)) {
+      map.addLayer(
+        {
+          id: SEKOLAH_LAYER_ID,
+          type: "symbol",
+          source: SEKOLAH_SOURCE_ID,
+          layout: {
+            "icon-image": SCHOOL_SPRITE_ID,
+            "icon-anchor": "center",
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+          },
+        },
+        beforeUmkm
+      );
+    }
+
+    const handleSchoolClick = (e: maplibregl.MapLayerMouseEvent) => {
+      const featId = e.features?.[0]?.properties?.id ? String(e.features[0].properties.id) : null;
+      if (!featId) return;
+      const feature = sekolahByIdRef.current.get(featId);
+      if (!feature || feature.geometry.type !== "Point") return;
+
+      const [lng, lat] = (feature.geometry as Point).coordinates;
       const p = (feature.properties || {}) as Record<string, unknown>;
       const namaSekolah = String(p.nama || p.nama_sekolah || p.name || "Fasilitas Pendidikan");
       const jenjang = String(p.tingkat || p.jenjang || p.kategori || "Sekolah / Kampus");
 
       let bufferDistInfo = "";
-      if (bufferCenter) {
-        const d = Math.round(calculateDistanceMeters(bufferCenter.lat, bufferCenter.lng, lat, lng));
+      if (bufferCenterRef.current) {
+        const d = Math.round(
+          calculateDistanceMeters(bufferCenterRef.current.lat, bufferCenterRef.current.lng, lat, lng)
+        );
         bufferDistInfo = `
           <div style="font-size:12px; color:#059669; font-weight:700; margin-top:4px; display:flex; align-items:center; gap:4px;">
-            <span>📍 Jarak di dalam buffer: ± ${d >= 1000 ? `${(d / 1000).toFixed(1)} KM` : `${d} m`}</span>
+            <span>Jarak di dalam buffer: ± ${d >= 1000 ? `${(d / 1000).toFixed(1)} KM` : `${d} m`}</span>
           </div>
         `;
       }
 
-      const popup = L.popup({ offset: [0, -10] })
-        .setLatLng([lat, lng])
-        .setContent(`
-          <div style="font-size:14px; padding:6px; font-family:var(--font-sans); line-height:1.4;">
+      if (schoolPopupRef.current) {
+        schoolPopupRef.current.remove();
+      }
+
+      const popup = new maplibregl.Popup({ offset: 14, maxWidth: "280px" })
+        .setLngLat([lng, lat])
+        .setHTML(`
+          <div style="font-size:14px; padding:4px; font-family:var(--font-sans); line-height:1.4;">
             <div style="font-size:11px; font-weight:800; color:#059669; text-transform:uppercase; letter-spacing:0.025em;">
               ${jenjang}
             </div>
@@ -507,15 +608,51 @@ export function MapGeoJSONLayers({
             </div>
           </div>
         `)
-        .openOn(map);
+        .addTo(map);
 
       schoolPopupRef.current = popup;
+      onSchoolClickRef.current?.(feature);
+    };
 
-      if (onSchoolClick) {
-        onSchoolClick(feature);
+    const handleEnter = () => {
+      map.getCanvas().style.cursor = "pointer";
+    };
+    const handleLeave = () => {
+      map.getCanvas().style.cursor = "";
+    };
+
+    map.on("click", SEKOLAH_LAYER_ID, handleSchoolClick);
+    map.on("mouseenter", SEKOLAH_LAYER_ID, handleEnter);
+    map.on("mouseleave", SEKOLAH_LAYER_ID, handleLeave);
+
+    return () => {
+      try {
+        map.off("click", SEKOLAH_LAYER_ID, handleSchoolClick);
+        map.off("mouseenter", SEKOLAH_LAYER_ID, handleEnter);
+        map.off("mouseleave", SEKOLAH_LAYER_ID, handleLeave);
+        if (schoolPopupRef.current) {
+          schoolPopupRef.current.remove();
+          schoolPopupRef.current = null;
+        }
+        if (map.getStyle()) {
+          if (map.getLayer(SEKOLAH_LAYER_ID)) map.removeLayer(SEKOLAH_LAYER_ID);
+          if (map.getSource(SEKOLAH_SOURCE_ID)) map.removeSource(SEKOLAH_SOURCE_ID);
+        }
+      } catch {
+        // noop
       }
-    });
-  }, [map, showSekolah, sekolahData, onSchoolClick, bufferCenter, bufferRadiusMeters, onlyShowSekolahInBuffer]);
+    };
+  }, [map, isStyleReady, styleRevision]);
+
+  useEffect(() => {
+    if (!map || !isStyleReady) return;
+    const src = map.getSource(SEKOLAH_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+    if (src) src.setData(sekolahGeoJSON);
+    if (schoolPopupRef.current && (!showSekolah || sekolahGeoJSON.features.length === 0)) {
+      schoolPopupRef.current.remove();
+      schoolPopupRef.current = null;
+    }
+  }, [map, isStyleReady, sekolahGeoJSON, showSekolah, styleRevision]);
 
   return null;
 }

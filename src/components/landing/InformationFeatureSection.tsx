@@ -2,8 +2,9 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { motion, useReducedMotion } from "framer-motion";
+import { motion } from "framer-motion";
 import { Icon, addIcon } from "@iconify/react";
+import { useSafeReducedMotion } from "./useSafeReducedMotion";
 
 // Pre-register official Iconify icons to ensure 100% offline and instantaneous rendering
 addIcon("lucide:map", {
@@ -66,15 +67,15 @@ const RISET_CARDS: FeatureCard[] = [
     alt: "Analisis Aksesibilitas Jalan dan Transportasi Publik",
   },
   {
-    title: "Analisis Kompetitor",
-    subtitle: ["Analisis", "Kompetitor"],
+    title: "Analisis UMKM Sejenis",
+    subtitle: ["Analisis", "UMKM Sejenis"],
     image: "/img/competitor.jpg",
-    alt: "Analisis Sebaran Kompetitor Usaha Sejenis",
+    alt: "Analisis Sebaran UMKM Sejenis di Sekitar Titik Kandidat",
   },
 ];
 
 export function InformationFeatureSection() {
-  const prefersReducedMotion = useReducedMotion();
+  const prefersReducedMotion = useSafeReducedMotion();
 
   return (
     <section
@@ -87,10 +88,15 @@ export function InformationFeatureSection() {
         {/* LEFT COLUMN: JELAJAHI UMKM LOKAL (Left-aligned on all screens)   */}
         {/* ================================================================ */}
         <motion.div
-          initial={prefersReducedMotion ? false : { opacity: 0, y: 20 }}
+          initial={{ opacity: 0, y: 20 }}
+          animate={prefersReducedMotion ? { opacity: 1, y: 0 } : undefined}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, amount: 0.15 }}
-          transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+          transition={
+            prefersReducedMotion
+              ? { duration: 0 }
+              : { duration: 0.55, ease: [0.16, 1, 0.3, 1] }
+          }
           className="w-full min-w-0 flex flex-col items-start text-left max-w-[540px] md:max-w-none mx-auto md:mx-0"
         >
           {/* Heading */}
@@ -108,7 +114,7 @@ export function InformationFeatureSection() {
 
           {/* Subtitle / Description */}
           <p className="text-base leading-[1.6] font-medium text-amber-body-ink max-w-[460px] mb-5 sm:mb-6 lg:mb-7">
-            Temukan produk dan jasa industri kreatif terbaik di Kota Bogor
+            Temukan produk dan jasa industri kreatif di Kota Bogor
             dengan panduan peta interaktif.
           </p>
 
@@ -117,14 +123,19 @@ export function InformationFeatureSection() {
             {JELAJAHI_CARDS.map((card, idx) => (
               <motion.div
                 key={card.title}
-                initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
+                initial={{ opacity: 0, y: 14 }}
+                animate={prefersReducedMotion ? { opacity: 1, y: 0 } : undefined}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, amount: 0.15 }}
-                transition={{
-                  duration: 0.45,
-                  delay: prefersReducedMotion ? 0 : 0.08 + idx * 0.06,
-                  ease: [0.16, 1, 0.3, 1],
-                }}
+                transition={
+                  prefersReducedMotion
+                    ? { duration: 0 }
+                    : {
+                        duration: 0.45,
+                        delay: 0.08 + idx * 0.06,
+                        ease: [0.16, 1, 0.3, 1],
+                      }
+                }
                 className="min-w-0"
               >
                 <div className="group relative aspect-[1/1.08] sm:aspect-[1/1.05] w-full rounded-xl sm:rounded-2xl overflow-hidden bg-stone-900 shadow-feature-card ring-1 ring-amber-900/15">
@@ -187,10 +198,15 @@ export function InformationFeatureSection() {
           >
             {/* Soft warm ambient glow behind the Bogor map when it lands */}
             <motion.div
-              initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.85 }}
+              initial={{ opacity: 0, scale: 0.85 }}
+              animate={prefersReducedMotion ? { opacity: 1, scale: 1 } : undefined}
               whileInView={{ opacity: 1, scale: 1 }}
               viewport={{ once: true, amount: 0.3 }}
-              transition={{ duration: 0.6, ease: "easeOut" }}
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0 }
+                  : { duration: 0.6, ease: "easeOut" }
+              }
               className="absolute inset-6 rounded-full bg-primary/20 blur-2xl pointer-events-none"
               aria-hidden="true"
             />
@@ -203,10 +219,15 @@ export function InformationFeatureSection() {
         {/* Right-aligned on Desktop (>= 1024px) mirroring the center map.   */}
         {/* ================================================================ */}
         <motion.div
-          initial={prefersReducedMotion ? false : { opacity: 0, y: 20 }}
+          initial={{ opacity: 0, y: 20 }}
+          animate={prefersReducedMotion ? { opacity: 1, y: 0 } : undefined}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, amount: 0.15 }}
-          transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+          transition={
+            prefersReducedMotion
+              ? { duration: 0 }
+              : { duration: 0.55, ease: [0.16, 1, 0.3, 1] }
+          }
           className="w-full min-w-0 flex flex-col items-start text-left lg:items-end lg:text-right max-w-[540px] md:max-w-none mx-auto md:mx-0"
         >
           {/* Heading */}
@@ -224,8 +245,9 @@ export function InformationFeatureSection() {
 
           {/* Subtitle / Description */}
           <p className="text-base leading-[1.6] font-medium text-amber-body-ink max-w-[460px] mb-5 sm:mb-6 lg:mb-7 text-left lg:text-right">
-            Lakukan telaah kelayakan awal calon lokasi bisnis secara terukur
-            sebelum memutuskan menyewa tempat.
+            Teliti kondisi spasial di sekitar calon lokasi usaha sebelum
+            memutuskan menyewa tempat. Hasilnya informasi pendukung, bukan
+            jaminan keberhasilan usaha.
           </p>
 
           {/* 3 Horizontal Feature Cards (Proportional, Static Preview) */}
@@ -233,14 +255,19 @@ export function InformationFeatureSection() {
             {RISET_CARDS.map((card, idx) => (
               <motion.div
                 key={card.title}
-                initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
+                initial={{ opacity: 0, y: 14 }}
+                animate={prefersReducedMotion ? { opacity: 1, y: 0 } : undefined}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, amount: 0.15 }}
-                transition={{
-                  duration: 0.45,
-                  delay: prefersReducedMotion ? 0 : 0.08 + idx * 0.06,
-                  ease: [0.16, 1, 0.3, 1],
-                }}
+                transition={
+                  prefersReducedMotion
+                    ? { duration: 0 }
+                    : {
+                        duration: 0.45,
+                        delay: 0.08 + idx * 0.06,
+                        ease: [0.16, 1, 0.3, 1],
+                      }
+                }
                 className="min-w-0"
               >
                 <div className="group relative aspect-[1/1.08] sm:aspect-[1/1.05] w-full rounded-xl sm:rounded-2xl overflow-hidden bg-stone-900 shadow-feature-card ring-1 ring-amber-900/15 text-center">

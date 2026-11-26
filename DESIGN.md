@@ -65,7 +65,7 @@ Dilarang keras menulis warna literal (`#hex`, `rgb()`, `hsl()`) di luar blok `:r
 
   /* 5 Kategori Resmi UMKM RINTIK (Sesuai Mockup Map Pengunjung & Calon UMKM) */
   --cat-kuliner: #E11D74;         /* Magenta/Pink-Red — Kuliner */
-  --cat-fashion: #FF8F00;         /* Oranye (#FF8F00) — Fashion */
+  --cat-fashion: #0EA5E9;         /* Biru Muda (#0EA5E9) — Fashion */
   --cat-jasa: #000000;            /* Hitam/Charcoal — Jasa */
   --cat-kerajinan: #2E8B3C;       /* Hijau Daun — Kerajinan */
   --cat-teknologi: #2538B8;       /* Biru Indigo/Royal — Teknologi */
@@ -87,6 +87,6 @@ Dilarang keras menulis warna literal (`#hex`, `rgb()`, `hsl()`) di luar blok `:r
 
 ## 3. Aturan Implementasi Komponen
 
-1. Semua warna kategori di `src/lib/constants.ts` wajib diselaraskan dengan token kategori di atas (`Kuliner: #E11D74`, `Fashion: #FF8F00`, `Jasa: #000000`, `Kerajinan: #2E8B3C`, `Teknologi: #2538B8`).
+1. Semua warna kategori di `src/lib/constants.ts` wajib diselaraskan dengan token kategori di atas (`Kuliner: #E11D74`, `Fashion: #0EA5E9`, `Jasa: #000000`, `Kerajinan: #2E8B3C`, `Teknologi: #2538B8`).
 2. Gunakan font `Plus Jakarta Sans` dari `next/font/google` di `src/app/layout.tsx`.
 3. Jangan pernah menggunakan `transition: all` atau menganimasikan `width`/`height`/`top`/`left`. Untuk progress bar grafik dan statistik, gunakan `transform: scaleX(...)` dengan `transform-origin: left`.

@@ -191,7 +191,7 @@ test('Tier 2: Boundary & Corner Cases', async (t) => {
         const maliciousIds = [
             "UMKM' OR 1=1 --",
             '<script>alert(1)</script>',
-            'UMKM-BGR-0001', // Hyphenated legacy format rejected by /^UMKM[0-9]+$/
+            'UMKM-XYZ-0001', // Unknown prefix rejected by /^UMKM(-BGR-)?[0-9]+$/
             '12345',
             'random_string',
             '',

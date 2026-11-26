@@ -20,6 +20,7 @@ export function InitialLoader() {
     const timer = window.setTimeout(() => {
       setIsDismissed(true);
       document.body.style.overflow = "";
+      window.dispatchEvent(new Event("rintik:loader-dismissed"));
     }, 450);
 
     return () => window.clearTimeout(timer);

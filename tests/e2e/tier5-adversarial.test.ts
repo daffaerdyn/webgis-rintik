@@ -455,22 +455,22 @@ test('Tier 5: Adversarial Hardening Suite', async (t) => {
     // ------------------------------------------------------------------------
     // SCENARIO 7: DATASET GROUND TRUTH & INVARIANT INTEGRITY
     // ------------------------------------------------------------------------
-    await t.test('[T5-07] Dataset integrity invariant: category counts and district sums never deviate from 2,993', () => {
+    await t.test('[T5-07] Dataset integrity invariant: category counts and district sums never deviate from 1,225', () => {
         const stats = getDatasetStatistics();
         const wilayahGeoJson = loadGeoJson('wilayah');
 
-        // 1. Invariant: Total records == 2,993
-        assert.equal(stats.total, 2993, 'Total records must be exactly 2,993');
-        assert.equal(dataset.length, 2993, 'Dataset array length must be exactly 2,993');
+        // 1. Invariant: Total records == 1,225
+        assert.equal(stats.total, 1225, 'Total records must be exactly 1,225');
+        assert.equal(dataset.length, 1225, 'Dataset array length must be exactly 1,225');
 
-        // 2. Invariant: District distribution sum == 2,993
+        // 2. Invariant: District distribution sum == 1,225
         const expectedKecamatan: Record<string, number> = {
-            'Bogor Barat': 781,
-            'Tanah Sareal': 531,
-            'Bogor Tengah': 499,
-            'Bogor Utara': 493,
-            'Bogor Selatan': 429,
-            'Bogor Timur': 260,
+            'Bogor Barat': 342,
+            'Tanah Sareal': 255,
+            'Bogor Tengah': 116,
+            'Bogor Utara': 244,
+            'Bogor Selatan': 180,
+            'Bogor Timur': 88,
         };
 
         let kecSum = 0;
@@ -479,15 +479,15 @@ test('Tier 5: Adversarial Hardening Suite', async (t) => {
             assert.equal(actualCount, count, `District count mismatch in "${kec}": expected ${count}, got ${actualCount}`);
             kecSum += actualCount;
         }
-        assert.equal(kecSum, 2993, 'Sum of all 6 districts must equal 2,993');
+        assert.equal(kecSum, 1225, 'Sum of all 6 districts must equal 1,225');
 
-        // 3. Invariant: Category distribution sum == 2,993
+        // 3. Invariant: Category distribution sum == 1,225
         const expectedKategori: Record<string, number> = {
-            Kuliner: 2212,
-            Jasa: 301,
-            Fashion: 230,
-            Kerajinan: 200,
-            Teknologi: 50,
+            Kuliner: 971,
+            Jasa: 59,
+            Fashion: 99,
+            Kerajinan: 69,
+            Teknologi: 27,
         };
 
         let katSum = 0;
@@ -496,15 +496,15 @@ test('Tier 5: Adversarial Hardening Suite', async (t) => {
             assert.equal(actualCount, count, `Category count mismatch in "${kat}": expected ${count}, got ${actualCount}`);
             katSum += actualCount;
         }
-        assert.equal(katSum, 2993, 'Sum of all 5 categories must equal 2,993');
+        assert.equal(katSum, 1225, 'Sum of all 5 categories must equal 1,225');
 
         // 4. Invariant: Administrative boundary coverage == exactly 68 official Kelurahan polygons
         assert.equal(wilayahGeoJson.features.length, 68, 'Administrative boundary layer must contain 68 Kelurahan features');
 
-        // 5. Invariant: All 2,993 records have unique IDs matching /^UMKM[0-9]+$/
+        // 5. Invariant: All 1,225 records have unique IDs matching /^UMKM-BGR-[0-9]+$/
         const idSet = new Set<string>();
         for (const item of dataset) {
-            assert.ok(/^UMKM[0-9]+$/.test(item.id_umkm), `Record ID ${item.id_umkm} does not match UMKM regex`);
+            assert.ok(/^UMKM-BGR-[0-9]+$/.test(item.id_umkm), `Record ID ${item.id_umkm} does not match UMKM regex`);
             assert.ok(!idSet.has(item.id_umkm), `Duplicate UMKM ID found: ${item.id_umkm}`);
             idSet.add(item.id_umkm);
 
@@ -520,6 +520,6 @@ test('Tier 5: Adversarial Hardening Suite', async (t) => {
                 `Record ${item.id_umkm} longitude ${item.longitude} outside Bogor bounding box`
             );
         }
-        assert.equal(idSet.size, 2993, 'All 2,993 UMKM IDs must be strictly unique');
+        assert.equal(idSet.size, 1225, 'All 1,225 UMKM IDs must be strictly unique');
     });
 });

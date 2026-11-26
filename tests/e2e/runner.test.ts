@@ -34,16 +34,16 @@ test('Master E2E Test Suite Integrity & Audit Summary', async (t) => {
 
     await t.test('Authoritative Master Dataset Invariants Checksum', () => {
         // Assert total count invariant
-        assert.equal(stats.total, 2993, 'Total records must be exactly 2,993');
+        assert.equal(stats.total, 1225, 'Total records must be exactly 1,225');
 
-        // Assert Kecamatan invariant: 6 districts summing to 2,993
+        // Assert Kecamatan invariant: 6 districts summing to 1,225
         const expectedKecamatan: Record<string, number> = {
-            'Bogor Barat': 781,
-            'Tanah Sareal': 531,
-            'Bogor Tengah': 499,
-            'Bogor Utara': 493,
-            'Bogor Selatan': 429,
-            'Bogor Timur': 260,
+            'Bogor Barat': 342,
+            'Tanah Sareal': 255,
+            'Bogor Tengah': 116,
+            'Bogor Utara': 244,
+            'Bogor Selatan': 180,
+            'Bogor Timur': 88,
         };
 
         let kecSum = 0;
@@ -51,15 +51,15 @@ test('Master E2E Test Suite Integrity & Audit Summary', async (t) => {
             assert.equal(stats.perKecamatan[kec], count, `Mismatch in Kecamatan ${kec}`);
             kecSum += count;
         }
-        assert.equal(kecSum, 2993);
+        assert.equal(kecSum, 1225);
 
-        // Assert Kategori invariant: 5 categories summing to 2,993
+        // Assert Kategori invariant: 5 categories summing to 1,225
         const expectedKategori: Record<string, number> = {
-            Kuliner: 2212,
-            Jasa: 301,
-            Fashion: 230,
-            Kerajinan: 200,
-            Teknologi: 50,
+            Kuliner: 971,
+            Jasa: 59,
+            Fashion: 99,
+            Kerajinan: 69,
+            Teknologi: 27,
         };
 
         let katSum = 0;
@@ -67,7 +67,7 @@ test('Master E2E Test Suite Integrity & Audit Summary', async (t) => {
             assert.equal(stats.perKategori[kat], count, `Mismatch in Kategori ${kat}`);
             katSum += count;
         }
-        assert.equal(katSum, 2993);
+        assert.equal(katSum, 1225);
     });
 
     await t.test('Root Infrastructure Documentation Verification', () => {

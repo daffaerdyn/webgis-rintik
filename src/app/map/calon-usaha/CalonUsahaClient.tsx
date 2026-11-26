@@ -15,7 +15,7 @@ const MapCalonUsaha = dynamic(
               Memuat Peta Riset Lokasi Usaha
             </h2>
             <p className="text-xs text-[var(--ink-muted)] mt-1">
-              Menyiapkan modul analisis spasial dan buffer kompetitor…
+              Menyiapkan modul analisis spasial dan buffer UMKM sejenis…
             </p>
           </div>
         </div>

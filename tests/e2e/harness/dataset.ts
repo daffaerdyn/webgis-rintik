@@ -33,90 +33,58 @@ let cachedDataset: UmkmRecord[] | null = null;
 let cachedStats: DatasetStats | null = null;
 
 /**
- * Resolves path to the authoritative master UMKM dataset.
+ * Resolves path to the authoritative master UMKM dataset (PRD 10.1a):
+ * public/data/master_umkm_final_update.geojson — 1.225 record final yang dipakai aplikasi.
  */
 function findDatasetPath(): string {
     const candidatePaths = [
-        path.resolve(process.cwd(), 'docs/dataset/dataset_rintik_umkm_bogor_qgis_final.csv'),
-        path.resolve(process.cwd(), '../../docs/dataset/dataset_rintik_umkm_bogor_qgis_final.csv'),
-        path.resolve('D:/Learn_IPB/Semester 5/Sistem Informasi Geografis/PJBL-WebGIS-RINTIK/docs/dataset/dataset_rintik_umkm_bogor_qgis_final.csv'),
+        path.resolve(process.cwd(), 'public/data/master_umkm_final_update.geojson'),
+        path.resolve(process.cwd(), 'rintik-app/webgis-rintik/public/data/master_umkm_final_update.geojson'),
     ];
 
     for (const p of candidatePaths) {
         if (fs.existsSync(p)) return p;
     }
-    throw new Error(`Master dataset CSV not found in candidate paths: ${candidatePaths.join(', ')}`);
+    throw new Error(`Master dataset GeoJSON not found in candidate paths: ${candidatePaths.join(', ')}`);
+}
+
+/** Normalisasi nama kecamatan sesuai src/lib/constants.ts (mis. "Tanahsareal" -> "Tanah Sareal"). */
+function normalizeKecamatan(name: string): string {
+    return name.trim() === 'Tanahsareal' ? 'Tanah Sareal' : name.trim();
 }
 
 /**
- * Parses a single CSV line with quoted commas support.
- */
-function parseCsvLine(line: string): string[] {
-    const result: string[] = [];
-    let current = '';
-    let inQuotes = false;
-
-    for (let i = 0; i < line.length; i++) {
-        const char = line[i];
-        if (char === '"') {
-            if (inQuotes && line[i + 1] === '"') {
-                current += '"';
-                i++;
-            } else {
-                inQuotes = !inQuotes;
-            }
-        } else if (char === ',' && !inQuotes) {
-            result.push(current.trim());
-            current = '';
-        } else {
-            current += char;
-        }
-    }
-    result.push(current.trim());
-    return result;
-}
-
-/**
- * Loads the verified 2,993 UMKM dataset from authoritative CSV.
+ * Loads the verified 1,225 UMKM dataset from the final GeoJSON.
  */
 export function loadMasterDataset(): UmkmRecord[] {
     if (cachedDataset) return cachedDataset;
 
     const filePath = findDatasetPath();
-    const content = fs.readFileSync(filePath, 'utf8');
-    const lines = content.trim().split(/\r?\n/);
-    if (lines.length < 2) {
-        throw new Error('Dataset file is empty or missing data rows');
+    const json = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    const features = Array.isArray(json.features) ? json.features : [];
+    if (features.length === 0) {
+        throw new Error('Dataset file is empty or missing features');
     }
 
     const data: UmkmRecord[] = [];
-
-    // Skip header line
-    for (let i = 1; i < lines.length; i++) {
-        const line = lines[i].trim();
-        if (!line) continue;
-
-        const cols = parseCsvLine(line);
-        if (cols.length < 13) continue;
-
-        const lat = parseFloat(cols[7]);
-        const lng = parseFloat(cols[8]);
-        const ratingParsed = cols[10] ? parseFloat(cols[10]) : null;
-
+    for (const f of features) {
+        const p = f.properties ?? {};
+        const [lng, lat] = f.geometry?.coordinates ?? [NaN, NaN];
+        const ratingParsed = p.rating === null || p.rating === undefined || p.rating === '' ? null : Number(p.rating);
         data.push({
-            id_umkm: cols[0],
-            nama_umkm: cols[1],
-            kategori: cols[2],
-            deskripsi_produk: cols[3],
-            alamat: cols[4],
-            kecamatan: cols[5],
-            kelurahan: cols[6],
-            latitude: lat,
-            longitude: lng,
-            range_harga: cols[9],
-            rating: isNaN(ratingParsed as number) ? null : ratingParsed,
-            source: cols[11],
-            collected_at: cols[12],
+            id_umkm: String(p.id_umkm),
+            nama_umkm: String(p.nama_umkm ?? ''),
+            kategori: String(p.kategori ?? ''),
+            deskripsi_produk: String(p.deskripsi_produk ?? ''),
+            alamat: String(p.alamat ?? ''),
+            kecamatan: normalizeKecamatan(String(p.kecamatan ?? '')),
+            kelurahan: String(p.kelurahan ?? ''),
+            latitude: Number(lat),
+            longitude: Number(lng),
+            range_harga: String(p.range_harga ?? ''),
+            rating: ratingParsed !== null && Number.isFinite(ratingParsed) ? ratingParsed : null,
+            source: String(p.source ?? ''),
+            collected_at: String(p.collected_at ?? ''),
         });
     }
 
@@ -125,7 +93,7 @@ export function loadMasterDataset(): UmkmRecord[] {
 }
 
 /**
- * Returns pre-calculated statistics across the 2,993 dataset.
+ * Returns pre-calculated statistics across the 1,225 dataset.
  */
 export function getDatasetStatistics(): DatasetStats {
     if (cachedStats) return cachedStats;

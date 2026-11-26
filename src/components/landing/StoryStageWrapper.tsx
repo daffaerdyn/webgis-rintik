@@ -5,23 +5,38 @@ import { createPortal } from "react-dom";
 import Image from "next/image";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { ScrollSmoother } from "gsap/ScrollSmoother";
 import { useGSAP } from "@gsap/react";
 import { StoryScrollStage } from "./StoryScrollStage";
 import { InformationFeatureSection } from "./InformationFeatureSection";
 import { KecamatanChartSection } from "./KecamatanChartSection";
 import { usePortalTarget } from "./usePortalTarget";
+import { useLandingScrollVersion } from "./LandingSmoothScroll";
 
 if (typeof window !== "undefined") {
-  gsap.registerPlugin(ScrollTrigger, useGSAP);
+  gsap.registerPlugin(ScrollTrigger, ScrollSmoother, useGSAP);
 }
 
-export function StoryStageWrapper() {
+interface StoryStageWrapperProps {
+  backdropHost?: HTMLElement | null;
+}
+
+export function StoryStageWrapper({
+  backdropHost: providedBackdropHost,
+}: StoryStageWrapperProps = {}) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const sphereRef = useRef<HTMLDivElement>(null);
-  const backdropHost = usePortalTarget("landing-fixed-backdrop");
+  const scrollVersion = useLandingScrollVersion();
+  const fallbackBackdropHost = usePortalTarget("landing-fixed-backdrop");
+  const backdropHost =
+    providedBackdropHost !== undefined ? providedBackdropHost : fallbackBackdropHost;
 
   useGSAP(
     () => {
+      const isTouchPrimary =
+        ScrollTrigger.isTouch === 1 ||
+        window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+      if (!scrollVersion || (!isTouchPrimary && !ScrollSmoother.get())) return;
       if (!backdropHost || !wrapperRef.current || !sphereRef.current) return;
 
       // ====================================================================
@@ -62,7 +77,7 @@ export function StoryStageWrapper() {
         }
       );
     },
-    { scope: wrapperRef, dependencies: [backdropHost], revertOnUpdate: true }
+    { scope: wrapperRef, dependencies: [backdropHost, scrollVersion], revertOnUpdate: true }
   );
 
   const sphereBackdrop = (
@@ -92,7 +107,7 @@ export function StoryStageWrapper() {
       ref={wrapperRef}
       className="relative w-full bg-transparent"
     >
-      {backdropHost ? createPortal(sphereBackdrop, backdropHost) : sphereBackdrop}
+      {backdropHost ? createPortal(sphereBackdrop, backdropHost) : null}
 
       {/* 3 Section Bertaut di Layer Atas (z-10, latar transparan) */}
       <div className="relative z-10 w-full">

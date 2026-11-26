@@ -4,13 +4,16 @@ import { useRef } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
 import Link from "next/link";
-import { motion, useReducedMotion } from "framer-motion";
-import { Compass, CheckCircle2, ArrowRight } from "lucide-react";
+import { motion } from "framer-motion";
+import { Compass, ArrowRight } from "lucide-react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { ScrollSmoother } from "gsap/ScrollSmoother";
 import { useGSAP } from "@gsap/react";
 import { usePortalTarget } from "./usePortalTarget";
+import { useSafeReducedMotion } from "./useSafeReducedMotion";
+import { scrollToLandingSection } from "./scrollNavigation";
+import { useLandingScrollVersion } from "./LandingSmoothScroll";
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(ScrollTrigger, ScrollSmoother, useGSAP);
@@ -22,7 +25,6 @@ interface StepItem {
   description: string;
   imageSrc: string;
   imageAlt: string;
-  points: string[];
 }
 
 const RESEARCH_STEPS: StepItem[] = [
@@ -30,45 +32,37 @@ const RESEARCH_STEPS: StepItem[] = [
     number: "01",
     title: "Tentukan Titik Usaha",
     description:
-      "Pilih jenis usahamu dan tandai koordinat calon ruko langsung di peta Kota Bogor.",
+      "Pilih kategori usahamu, lalu tandai titik calon lokasi langsung di peta Kota Bogor.",
     imageSrc: "/img/point-location.jpg",
     imageAlt: "Tentukan Titik Lokasi Usaha di Peta Bogor",
-    points: [
-      "Pilih dari 5 kategori resmi industri kreatif",
-      "Klik koordinat tepat pada peta interaktif",
-      "Validasi batas administrasi Kota Bogor",
-    ],
   },
   {
     number: "02",
-    title: "Atur Radius Analisis & Kompetitor",
+    title: "Atur Radius Analisis",
     description:
-      "Tentukan jangkauan area buffer yang ingin diteliti (misal: 250m, 500m, atau 1 km) untuk melihat sebaran kompetitor.",
+      "Atur jangkauan buffer dari 250 m hingga 5 km untuk memetakan sebaran UMKM sejenis.",
     imageSrc: "/img/map-buffer.jpg",
-    imageAlt: "Atur Radius Analisis Buffer dan Deteksi Kompetitor",
-    points: [
-      "Slider radius fleksibel dari 250m hingga 5km",
-      "Visualisasi lingkaran buffer oranye real-time",
-      "Deteksi otomatis UMKM sejenis di dalam zona",
-    ],
+    imageAlt: "Atur Radius Analisis Buffer dan UMKM Sejenis",
   },
   {
     number: "03",
-    title: "Dapatkan Insight Spasial & Keputusan Terbaik",
+    title: "Lihat Insight Spasial",
     description:
-      "Sistem otomatis menghitung jumlah kompetitor sejenis serta jarak ke jalan utama, pemukiman, dan fasilitas publik terdekat.",
+      "Lihat jumlah UMKM sejenis serta jarak ke jalan dan sekolah terdekat sebagai informasi pendukung.",
     imageSrc: "/img/map-route.jpg",
-    imageAlt: "Dapatkan Insight Spasial dan Hasil Analisis Lokasi",
-    points: [
-      "Metrik jarak ke stasiun, sekolah, & jalan utama",
-      "Ringkasan kepadatan dan potensi pasar sekitar",
-      "Rekomendasi objektif pendukung keputusan sewa",
-    ],
+    imageAlt: "Lihat Insight Spasial dan Hasil Analisis Lokasi",
   },
 ];
 
-export function ResearchStepsSection() {
-  const prefersReducedMotion = useReducedMotion();
+interface ResearchStepsSectionProps {
+  overlayHost?: HTMLElement | null;
+}
+
+export function ResearchStepsSection({
+  overlayHost: providedOverlayHost,
+}: ResearchStepsSectionProps = {}) {
+  const prefersReducedMotion = useSafeReducedMotion();
+  const scrollVersion = useLandingScrollVersion();
   const rootRef = useRef<HTMLDivElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const contentWrapperRef = useRef<HTMLDivElement>(null);
@@ -78,40 +72,28 @@ export function ResearchStepsSection() {
   const text1Ref = useRef<HTMLDivElement>(null);
   const text2Ref = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLElement>(null);
-  const stepImageRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const overlayHost = usePortalTarget("landing-fixed-overlays");
+  const fallbackOverlayHost = usePortalTarget("landing-fixed-overlays");
+  const overlayHost =
+    providedOverlayHost !== undefined ? providedOverlayHost : fallbackOverlayHost;
 
   useGSAP(
     () => {
+      const isTouchGuard =
+        ScrollTrigger.isTouch === 1 ||
+        window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+      if (!scrollVersion || (!isTouchGuard && !ScrollSmoother.get())) return;
       if (!overlayHost || !sectionRef.current || !rootRef.current) return;
-
-      // Subtle inner-frame parallax on the 3 step photos
-      stepImageRefs.current.forEach((imgWrap) => {
-        if (!imgWrap) return;
-        gsap.fromTo(
-          imgWrap,
-          { yPercent: -6, scale: 1.12 },
-          {
-            yPercent: 6,
-            scale: 1.12,
-            ease: "none",
-            scrollTrigger: {
-              trigger: imgWrap.parentElement,
-              start: "top bottom",
-              end: "bottom top",
-              scrub: true,
-              invalidateOnRefresh: true,
-            },
-          }
-        );
-      });
 
       // Initial GPU-composited state (ss2)
       gsap.set(shutterTopRef.current, {
+        x: 0,
+        y: 0,
         yPercent: -100,
         force3D: true,
       });
       gsap.set(shutterBottomRef.current, {
+        x: 0,
+        y: 0,
         yPercent: 100,
         force3D: true,
       });
@@ -126,49 +108,71 @@ export function ResearchStepsSection() {
           opacity: 0,
         }
       );
+      const isTouchPrimary =
+        ScrollTrigger.isTouch === 1 ||
+        window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+
       if (footerRef.current) {
         gsap.set(footerRef.current, { pointerEvents: "none" });
       }
       if (contentWrapperRef.current) {
         gsap.set(contentWrapperRef.current, {
           filter: "blur(0px)",
+          opacity: 1,
         });
       }
 
-      // Master Pinned Timeline synced cleanly with ScrollSmoother
+      // Master Pinned Timeline synced cleanly with ScrollSmoother (desktop) or native fixed pin (touch)
+      // Pin at "top top" whenever the full-screen section fits the viewport so
+      // the previous section clears 100% and nothing is clipped before shutters close.
+      const HOLD = 1.0;
       const tl = gsap.timeline({
         scrollTrigger: {
           trigger: sectionRef.current,
-          start: "bottom bottom",
-          end: "+=5800",
+          start: () => {
+            const el = sectionRef.current;
+            if (!el) return "top top";
+            return el.offsetHeight > window.innerHeight + 8
+              ? "bottom bottom"
+              : "top top";
+          },
+          end: () => (window.innerWidth < 768 ? "+=3400" : "+=6200"),
           pin: true,
           pinSpacing: true,
-          anticipatePin: 1,
-          scrub: 0.15,
+          anticipatePin: isTouchPrimary ? 0 : 1,
+          scrub: isTouchPrimary ? true : 0.15,
           invalidateOnRefresh: true,
+          refreshPriority: -1,
         },
       });
 
-      // Phase A (t = 0 -> 2.0, ss2 -> ss3): Shutters glide in to cover navbar (~22% screen)
-      tl.to(
+      // Hold beat (t = 0 -> 1.0): Section rests full-screen & crisp before transition starts
+      tl.to({}, { duration: HOLD }, 0);
+
+      // Phase A (t = 0.85 -> 2.85, ss2 -> ss3): Shutters glide in to cover navbar (~22% screen)
+      tl.fromTo(
         shutterTopRef.current,
+        { yPercent: -100 },
         {
           yPercent: -56,
           ease: "none",
           duration: 2.0,
+          immediateRender: false,
         },
-        0
+        HOLD
       )
-        .to(
+        .fromTo(
           shutterBottomRef.current,
+          { yPercent: 100 },
           {
             yPercent: 56,
             ease: "none",
             duration: 2.0,
+            immediateRender: false,
           },
-          0
+          HOLD
         )
-        // Phase B (t = 2.0 -> 7.4, ss3 -> ss4 -> ss6): Gentle, slow inward glide
+        // Phase B (t = 2.85 -> 8.25, ss3 -> ss4 -> ss6): Gentle, slow inward glide
         .to(
           shutterTopRef.current,
           {
@@ -176,7 +180,7 @@ export function ResearchStepsSection() {
             ease: "none",
             duration: 5.4,
           },
-          2.0
+          HOLD + 2.0
         )
         .to(
           shutterBottomRef.current,
@@ -185,9 +189,9 @@ export function ResearchStepsSection() {
             ease: "none",
             duration: 5.4,
           },
-          2.0
+          HOLD + 2.0
         )
-        // Phase C (t = 7.4 -> 8.8, ss6 -> ss9): Shutters finish closing 100% seamlessly
+        // Phase C (t = 8.25 -> 9.65, ss6 -> ss9): Shutters finish closing 100% seamlessly
         .to(
           shutterTopRef.current,
           {
@@ -195,7 +199,7 @@ export function ResearchStepsSection() {
             ease: "none",
             duration: 1.4,
           },
-          7.4
+          HOLD + 7.4
         )
         .to(
           shutterBottomRef.current,
@@ -204,34 +208,62 @@ export function ResearchStepsSection() {
             ease: "none",
             duration: 1.4,
           },
-          7.4
+          HOLD + 7.4
         );
 
-      // Continuous progressive blur & darkening of ResearchSteps layer (t = 0 -> 8.0)
-      tl.to(
-        contentWrapperRef.current,
-        {
-          filter: "blur(18px)",
-          ease: "none",
-          duration: 8.0,
-        },
-        0
-      ).to(
-        dimOverlayRef.current,
-        {
-          opacity: 0.78,
-          ease: "none",
-          duration: 8.0,
-        },
-        0
-      );
+      // Continuous progressive backdrop dimming (GPU opacity on touch phones; blur on desktop)
+      if (isTouchPrimary) {
+        tl.fromTo(
+          contentWrapperRef.current,
+          { opacity: 1 },
+          {
+            opacity: 0.25,
+            ease: "none",
+            duration: 8.0,
+            immediateRender: false,
+          },
+          HOLD
+        ).fromTo(
+          dimOverlayRef.current,
+          { opacity: 0 },
+          {
+            opacity: 0.82,
+            ease: "none",
+            duration: 8.0,
+            immediateRender: false,
+          },
+          HOLD
+        );
+      } else {
+        tl.fromTo(
+          contentWrapperRef.current,
+          { filter: "blur(0px)" },
+          {
+            filter: "blur(18px)",
+            ease: "none",
+            duration: 8.0,
+            immediateRender: false,
+          },
+          HOLD
+        ).fromTo(
+          dimOverlayRef.current,
+          { opacity: 0 },
+          {
+            opacity: 0.78,
+            ease: "none",
+            duration: 8.0,
+            immediateRender: false,
+          },
+          HOLD
+        );
+      }
 
       // ss4: "Pilih lokasi tepat."
       tl.fromTo(
         text1Ref.current,
         { opacity: 0, y: 10 },
         { opacity: 1, y: 0, ease: "power2.out", duration: 0.9 },
-        2.1
+        HOLD + 2.1
       )
         .to(
           text1Ref.current,
@@ -241,14 +273,14 @@ export function ResearchStepsSection() {
             ease: "power2.in",
             duration: 0.8,
           },
-          4.1
+          HOLD + 4.1
         )
         // ss6: "Wujudkan bisnis hebat."
         .fromTo(
           text2Ref.current,
           { opacity: 0, y: 10 },
           { opacity: 1, y: 0, ease: "power2.out", duration: 0.9 },
-          5.0
+          HOLD + 5.0
         )
         .to(
           text2Ref.current,
@@ -258,10 +290,10 @@ export function ResearchStepsSection() {
             ease: "power2.in",
             duration: 0.8,
           },
-          6.9
+          HOLD + 6.9
         );
 
-      // Full-Screen Amber Footer Reveal (ss9, t = 8.7 -> 10.0)
+      // Full-Screen Amber Footer Reveal (ss9, t = 9.55 -> 10.65)
       tl.fromTo(
         footerRef.current,
         { opacity: 0, y: 14 },
@@ -281,18 +313,19 @@ export function ResearchStepsSection() {
             }
           },
         },
-        8.7
-      ).to({}, { duration: 0.6 }, 9.8);
+        HOLD + 8.7
+      ).to({}, { duration: 0.6 }, HOLD + 9.8);
 
       const rafId = window.requestAnimationFrame(() => {
         ScrollTrigger.refresh();
+        window.dispatchEvent(new Event("rintik:scroll-update"));
       });
 
       return () => {
         window.cancelAnimationFrame(rafId);
       };
     },
-    { scope: rootRef, dependencies: [overlayHost], revertOnUpdate: true }
+    { scope: rootRef, dependencies: [overlayHost, scrollVersion], revertOnUpdate: true }
   );
 
   const handleScrollTo = (
@@ -300,23 +333,7 @@ export function ResearchStepsSection() {
     targetId: string
   ) => {
     e.preventDefault();
-    const smoother = ScrollSmoother.get();
-    if (targetId === "beranda") {
-      if (smoother) {
-        smoother.scrollTo(0, true);
-      } else {
-        window.scrollTo({ top: 0, behavior: "smooth" });
-      }
-      return;
-    }
-    const elem = document.getElementById(targetId);
-    if (elem) {
-      if (smoother) {
-        smoother.scrollTo(elem, true, "top top");
-      } else {
-        elem.scrollIntoView({ behavior: "smooth" });
-      }
-    }
+    scrollToLandingSection(targetId);
   };
 
   const fixedOverlays = (
@@ -332,7 +349,7 @@ export function ResearchStepsSection() {
       <div
         ref={shutterTopRef}
         aria-hidden="true"
-        style={{ willChange: "transform" }}
+        style={{ transform: "translate3d(0, -100%, 0)", willChange: "transform" }}
         className="fixed top-0 left-0 w-full h-[51dvh] bg-primary z-[70] pointer-events-none"
       />
 
@@ -340,7 +357,7 @@ export function ResearchStepsSection() {
       <div
         ref={shutterBottomRef}
         aria-hidden="true"
-        style={{ willChange: "transform" }}
+        style={{ transform: "translate3d(0, 100%, 0)", willChange: "transform" }}
         className="fixed bottom-0 left-0 w-full h-[51dvh] bg-primary z-[70] pointer-events-none"
       />
 
@@ -451,98 +468,74 @@ export function ResearchStepsSection() {
       <section
         ref={sectionRef}
         id="langkah-riset"
-        className="relative z-20 w-full bg-bg-cream scroll-mt-20 pt-14 pb-12 sm:pt-16 sm:pb-14 md:pt-20 md:pb-16 px-5 sm:px-8 md:px-12 lg:px-24 border-t border-border-cream selection:bg-secondary selection:text-white"
+        className="relative z-20 w-full min-h-dvh flex flex-col justify-center bg-bg-cream scroll-mt-20 pt-20 pb-6 sm:pt-22 sm:pb-8 md:pt-24 md:pb-10 lg:pt-22 lg:pb-16 [@media(max-height:740px)]:pb-4 [@media(min-width:1024px)_and_(max-height:740px)]:pt-20 [@media(min-width:1024px)_and_(max-height:740px)]:pb-10 px-5 sm:px-6 md:px-10 lg:px-20 xl:px-24 border-t border-border-cream selection:bg-secondary selection:text-white"
       >
         <div
           ref={contentWrapperRef}
-          style={{ willChange: "filter" }}
-          className="max-w-6xl mx-auto"
+          className="w-full max-w-[1360px] 2xl:max-w-[1440px] mx-auto"
         >
           {/* Section Header */}
-          <div className="text-center max-w-2xl mx-auto mb-8 sm:mb-12 md:mb-14">
-            <h2 className="text-[1.625rem] sm:text-4xl md:text-[2.75rem] font-extrabold text-secondary leading-[1.2] tracking-tight mb-3 break-words min-w-0">
+          <div className="text-center max-w-3xl mx-auto mb-5 sm:mb-7 md:mb-8 [@media(max-height:740px)]:mb-4">
+            <h2 className="text-[1.5rem] sm:text-3xl md:text-[2.25rem] lg:text-[2.5rem] font-extrabold text-secondary leading-[1.18] tracking-tight mb-2 sm:mb-2.5 break-words min-w-0">
               Riset Lokasi dalam 3 Langkah Cepat
             </h2>
-            <p className="text-stone-700 text-base leading-[1.6] max-w-xl mx-auto">
-              Lakukan telaah kelayakan awal calon lokasi usaha secara sistematis
+            <p className="text-stone-700 text-base leading-[1.55] max-w-xl mx-auto">
+              Lakukan riset awal kondisi spasial calon lokasi usaha secara sistematis
               sebelum membuat keputusan sewa ruko melalui panduan berbasis data
               spasial.
             </p>
           </div>
 
-          {/* 3 Alternating Step Cards */}
-          <div className="space-y-5 sm:space-y-6 md:space-y-8">
-            {RESEARCH_STEPS.map((step, index) => {
-              const isEven = index % 2 === 1;
-
-              return (
-                <motion.article
-                  key={step.number}
-                  initial={prefersReducedMotion ? false : { opacity: 0, y: 24 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, amount: 0.15 }}
-                  transition={{ duration: 0.55, delay: 0.06 }}
-                  className={`flex flex-col ${
-                    isEven ? "md:flex-row-reverse" : "md:flex-row"
-                  } items-center gap-4 sm:gap-6 md:gap-8 bg-surface-white p-4 sm:p-6 md:p-7 lg:p-8 rounded-2xl sm:rounded-3xl border border-stone-200/80 shadow-sm sm:shadow-md md:hover:-translate-y-0.5 transition-transform duration-200 motion-reduce:transition-none`}
-                >
-                  {/* Image Container: compact 16:10 on mobile + smooth inner parallax */}
-                  <div className="relative w-full md:w-5/12 aspect-[16/10] sm:aspect-[16/9] md:aspect-auto md:h-64 lg:h-72 rounded-xl sm:rounded-2xl overflow-hidden shrink-0 border border-stone-100">
-                    <div
-                      ref={(el) => {
-                        stepImageRefs.current[index] = el;
-                      }}
-                      style={{ willChange: "transform" }}
-                      className="relative w-full h-full"
-                    >
-                      <Image
-                        src={step.imageSrc}
-                        alt={step.imageAlt}
-                        fill
-                        sizes="(max-width: 768px) 92vw, 42vw"
-                        className="object-cover"
-                      />
-                    </div>
-                    <div className="absolute top-2.5 left-2.5 sm:top-3 sm:left-3 bg-secondary text-white text-xs font-extrabold tabular-nums px-2.5 py-1 rounded-lg shadow-sm">
-                      {step.number}
-                    </div>
+          {/* 3 Horizontal Step Cards: swipeable horizontal strip on HP (<640px), 3-col grid on Tablet & Desktop (>=640px) */}
+          <motion.div
+            initial={{ opacity: 0, y: 24 }}
+            animate={prefersReducedMotion ? { opacity: 1, y: 0 } : undefined}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.1 }}
+            transition={
+              prefersReducedMotion
+                ? { duration: 0 }
+                : { duration: 0.55, delay: 0.06, ease: [0.16, 1, 0.3, 1] }
+            }
+            className="-mx-5 px-5 sm:mx-0 sm:px-0 py-2 -my-2 sm:py-0 sm:my-0 flex flex-row sm:grid sm:grid-cols-3 gap-3.5 sm:gap-4 md:gap-5 lg:gap-7 overflow-x-auto overflow-y-hidden touch-pan-x touch-pan-y sm:overflow-visible sm:touch-auto snap-x snap-mandatory sm:snap-none items-stretch scroll-pl-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden after:content-[''] after:w-1.5 after:shrink-0 sm:after:hidden"
+          >
+            {RESEARCH_STEPS.map((step) => (
+              <article
+                key={step.number}
+                className="w-[78%] shrink-0 sm:w-auto sm:shrink snap-start self-stretch flex flex-col min-w-0 bg-surface-white p-3.5 sm:p-4 md:p-5 lg:p-5 [@media(max-height:740px)]:p-3.5 rounded-2xl sm:rounded-3xl border border-stone-200/80 shadow-sm sm:shadow-md md:hover:-translate-y-1 transition-transform duration-200 motion-reduce:transition-none"
+              >
+                {/* Image Container: 16:9 / 16:10 static frame + enlarged step number */}
+                <div className="relative w-full aspect-[16/9] sm:aspect-[16/10] [@media(max-height:740px)]:aspect-[16/9] rounded-xl sm:rounded-2xl overflow-hidden shrink-0 border border-stone-100 mb-3 sm:mb-3.5 lg:mb-4 [@media(max-height:740px)]:mb-2.5">
+                  <Image
+                    src={step.imageSrc}
+                    alt={step.imageAlt}
+                    fill
+                    sizes="(max-width: 639px) 78vw, 31vw"
+                    className="object-cover"
+                  />
+                  <div className="absolute top-2.5 left-2.5 sm:top-2.5 sm:left-2.5 md:top-3 md:left-3 lg:top-3.5 lg:left-3.5 bg-secondary text-white text-lg sm:text-lg md:text-xl lg:text-[1.625rem] font-black leading-none tracking-tight tabular-nums px-3 py-1.5 sm:px-3 sm:py-1.5 md:px-3.5 md:py-2 lg:px-4 lg:py-2 rounded-lg sm:rounded-xl shadow-md select-none">
+                    {step.number}
                   </div>
+                </div>
 
-                  {/* Content Container */}
-                  <div className="w-full md:w-7/12 text-left min-w-0">
-                    <h3 className="text-lg sm:text-2xl lg:text-[1.75rem] font-extrabold text-stone-900 leading-[1.25] tracking-tight mb-2 sm:mb-3 break-words">
-                      {step.title}
-                    </h3>
-                    <p className="text-stone-600 text-base leading-[1.6] mb-4 sm:mb-5">
-                      {step.description}
-                    </p>
-
-                    {/* Bullet Highlights: icons aligned cleanly with the first line of wrapped text */}
-                    <ul className="space-y-2 sm:space-y-2.5">
-                      {step.points.map((point) => (
-                        <li
-                          key={point}
-                          className="flex items-start gap-2.5 text-sm sm:text-[15px] text-stone-700 leading-[1.45]"
-                        >
-                          <CheckCircle2
-                            className="w-4 h-4 text-cat-kerajinan shrink-0 mt-0.5"
-                            aria-hidden="true"
-                          />
-                          <span>{point}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </motion.article>
-              );
-            })}
-          </div>
+                {/* Content Container */}
+                <div className="flex flex-col flex-1 text-left min-w-0">
+                  <h3 className="text-[1.0625rem] sm:text-base md:text-lg lg:text-[1.25rem] font-extrabold text-stone-900 leading-[1.25] tracking-tight mb-1.5 sm:mb-2 break-words">
+                    {step.title}
+                  </h3>
+                  <p className="text-stone-600 text-[15px] sm:text-[13.5px] md:text-[15px] lg:text-base leading-[1.5] sm:leading-[1.55]">
+                    {step.description}
+                  </p>
+                </div>
+              </article>
+            ))}
+          </motion.div>
 
           {/* Bottom CTA to start research */}
-          <div className="text-center mt-8 sm:mt-10 md:mt-14">
+          <div className="text-center mt-5 sm:mt-6 md:mt-7 [@media(max-height:740px)]:mt-4">
             <Link
               href="/map/calon-usaha"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 sm:gap-2.5 min-h-[48px] px-4 sm:px-8 py-3.5 sm:py-4 rounded-xl bg-secondary hover:bg-brand-red-dark text-white font-bold text-[13.5px] sm:text-base shadow-lg active:scale-[0.98] transition-[transform,background-color] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring motion-reduce:transition-none"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 sm:gap-2.5 min-h-[48px] px-4 sm:px-8 py-3 sm:py-3.5 rounded-xl bg-secondary hover:bg-brand-red-dark text-white font-bold text-[13.5px] sm:text-base shadow-lg active:scale-[0.98] transition-[transform,background-color] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring motion-reduce:transition-none"
             >
               <Compass className="w-4.5 h-4.5 sm:w-5 sm:h-5 shrink-0" aria-hidden="true" />
               <span>Mulai Riset Lokasi Usaha Sekarang</span>
@@ -553,7 +546,7 @@ export function ResearchStepsSection() {
       </section>
 
       {/* Fixed viewport overlays portaled outside #smooth-wrapper */}
-      {overlayHost ? createPortal(fixedOverlays, overlayHost) : fixedOverlays}
+      {overlayHost ? createPortal(fixedOverlays, overlayHost) : null}
     </div>
   );
 }

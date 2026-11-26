@@ -10,7 +10,7 @@ export interface KategoriConfig {
 
 export const KATEGORI_RINTIK: Record<string, KategoriConfig> = {
     Kuliner:   { id: "Kuliner",   nama: "Kuliner",   warna: "#E11D74", warnaBg: "rgba(225, 29, 116, 0.1)",  warnaBorder: "#E11D74", icon: "Utensils" },
-    Fashion:   { id: "Fashion",   nama: "Fashion",   warna: "#FF8F00", warnaBg: "rgba(255, 143, 0, 0.1)",   warnaBorder: "#FF8F00", icon: "Shirt" },
+    Fashion:   { id: "Fashion",   nama: "Fashion",   warna: "#0EA5E9", warnaBg: "rgba(14, 165, 233, 0.12)", warnaBorder: "#0EA5E9", icon: "Shirt" },
     Jasa:      { id: "Jasa",      nama: "Jasa",      warna: "#000000", warnaBg: "rgba(0, 0, 0, 0.08)",       warnaBorder: "#000000", icon: "Briefcase" },
     Kerajinan: { id: "Kerajinan", nama: "Kerajinan", warna: "#2E8B3C", warnaBg: "rgba(46, 139, 60, 0.1)",   warnaBorder: "#2E8B3C", icon: "Palette" },
     Teknologi: { id: "Teknologi", nama: "Teknologi", warna: "#2538B8", warnaBg: "rgba(37, 56, 184, 0.1)",   warnaBorder: "#2538B8", icon: "Cpu" },
@@ -18,13 +18,15 @@ export const KATEGORI_RINTIK: Record<string, KategoriConfig> = {
 
 export const KATEGORI_WARNA: Record<string, { fill: string; stroke: string }> = {
     Kuliner:   { fill: "#E11D74", stroke: "#A01452" },
-    Fashion:   { fill: "#FF8F00", stroke: "#CC7200" },
+    Fashion:   { fill: "#0EA5E9", stroke: "#0284C7" },
     Jasa:      { fill: "#000000", stroke: "#333333" },
     Kerajinan: { fill: "#2E8B3C", stroke: "#1E6028" },
     Teknologi: { fill: "#2538B8", stroke: "#1A2885" },
 };
 
-// Statistik Sebaran UMKM per Kecamatan (Dataset Tervalidasi 23 Sep 2026 - Total 1.225 UMKM)
+// Statistik Sebaran UMKM per Kecamatan — dihitung dari master_umkm_final_update.geojson
+// (dataset final 1.225 UMKM, dikumpulkan 23 Sep 2026; PRD 10.1a). Persentase dibulatkan.
+// Dipakai sebagai angka statis landing page. Peta menghitung ulang secara dinamis dari data yang dimuat.
 export interface DistrictStat {
     nama: string;
     jumlah: number;
@@ -33,18 +35,31 @@ export interface DistrictStat {
 }
 
 export const STATISTIK_KECAMATAN_RINTIK: DistrictStat[] = [
-    { nama: "Bogor Barat",  jumlah: 781, persentase: 26, warna: "#C62828" },
-    { nama: "Tanah Sareal", jumlah: 531, persentase: 18, warna: "#DB2777" },
-    { nama: "Bogor Tengah", jumlah: 499, persentase: 17, warna: "#C026D3" },
-    { nama: "Bogor Utara",  jumlah: 493, persentase: 16, warna: "#9333EA" },
-    { nama: "Bogor Selatan",jumlah: 429, persentase: 14, warna: "#A855F7" },
-    { nama: "Bogor Timur",  jumlah: 260, persentase: 9,  warna: "#C084FC" },
+    { nama: "Bogor Barat",   jumlah: 342, persentase: 28, warna: "#C62828" },
+    { nama: "Tanah Sareal",  jumlah: 255, persentase: 21, warna: "#DB2777" },
+    { nama: "Bogor Utara",   jumlah: 244, persentase: 20, warna: "#C026D3" },
+    { nama: "Bogor Selatan", jumlah: 180, persentase: 15, warna: "#9333EA" },
+    { nama: "Bogor Tengah",  jumlah: 116, persentase: 9,  warna: "#A855F7" },
+    { nama: "Bogor Timur",   jumlah: 88,  persentase: 7,  warna: "#C084FC" },
 ];
 
 export const TOTAL_UMKM_VALID = 1225;
 export const TOTAL_KECAMATAN_VALID = 6;
 export const TOTAL_KELURAHAN_VALID = 68;
 export const TANGGAL_VALIDASI_DATASET = "23 Sep 2026";
+/** Jumlah kelurahan yang memiliki minimal satu UMKM (65 dari 68). */
+export const TOTAL_KELURAHAN_BER_UMKM = 65;
+
+/** Lima kategori resmi RINTIK (PRD 10.2). */
+export const KATEGORI_VALID = ["Kuliner", "Jasa", "Teknologi", "Kerajinan", "Fashion"];
+
+/** Bounding box longgar Kota Bogor untuk validasi koordinat dasar (validasi presisi memakai poligon batas). */
+export const BOGOR_BOUNDS = {
+    minLat: -6.70,
+    maxLat: -6.48,
+    minLng: 106.70,
+    maxLng: 106.88,
+};
 
 // Normalisasi Nama Kecamatan & Kelurahan
 export const NORMALISASI_WILAYAH: Record<string, string> = {

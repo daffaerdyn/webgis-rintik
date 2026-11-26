@@ -752,7 +752,7 @@ export default function AnalysisTestPage() {
                                 <div className="flex flex-wrap items-center gap-3 text-xs">
                                     <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-full bg-orange-600 inline-block"></span> Kuliner</span>
                                     <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-full bg-fuchsia-600 inline-block"></span> Jasa</span>
-                                    <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-full bg-slate-800 inline-block"></span> Fashion</span>
+                                    <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-full bg-sky-500 inline-block"></span> Fashion</span>
                                     <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-full bg-emerald-600 inline-block"></span> Kerajinan</span>
                                     <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-full bg-blue-600 inline-block"></span> Teknologi</span>
                                 </div>

@@ -21,7 +21,7 @@ import {
 test("Milestone 2 — MapCustomPins Component Specifications", async (t) => {
   await t.test("CATEGORY_COLORS must strictly match DESIGN.md locked tokens", () => {
     assert.equal(CATEGORY_COLORS.Kuliner, "#E11D74");
-    assert.equal(CATEGORY_COLORS.Fashion, "#FF8F00");
+    assert.equal(CATEGORY_COLORS.Fashion, "#0EA5E9");
     assert.equal(CATEGORY_COLORS.Jasa, "#000000");
     assert.equal(CATEGORY_COLORS.Kerajinan, "#2E8B3C");
     assert.equal(CATEGORY_COLORS.Teknologi, "#2538B8");
@@ -30,15 +30,15 @@ test("Milestone 2 — MapCustomPins Component Specifications", async (t) => {
   await t.test("getCategoryColor normalizes various naming variations", () => {
     assert.equal(getCategoryColor("Kuliner"), "#E11D74");
     assert.equal(getCategoryColor("makanan & minuman"), "#E11D74");
-    assert.equal(getCategoryColor("Fashion"), "#FF8F00");
-    assert.equal(getCategoryColor("pakaian"), "#FF8F00");
+    assert.equal(getCategoryColor("Fashion"), "#0EA5E9");
+    assert.equal(getCategoryColor("pakaian"), "#0EA5E9");
     assert.equal(getCategoryColor("Jasa"), "#000000");
     assert.equal(getCategoryColor("servis komputer"), "#000000");
     assert.equal(getCategoryColor("Kerajinan"), "#2E8B3C");
     assert.equal(getCategoryColor("kriya kayu"), "#2E8B3C");
     assert.equal(getCategoryColor("Teknologi"), "#2538B8");
     assert.equal(getCategoryColor("digital agency"), "#2538B8");
-    assert.equal(getCategoryColor(null), "#FF8F00");
+    assert.equal(getCategoryColor(null), "#0EA5E9");
   });
 
   await t.test("createCategoryPin generates valid Leaflet DivIcon with teardrop SVG", () => {

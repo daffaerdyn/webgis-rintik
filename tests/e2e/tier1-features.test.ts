@@ -41,15 +41,15 @@ test('Tier 1: Feature 1 — Landing Page (Hero, Navigation, Stats, Steps, Footer
     });
 
     await t.test('[T1-01.3] Kecamatan statistics section reflects verified ground truth dataset', () => {
-        // Assert exactly 2,993 verified UMKM, 6 Kecamatan, 5 Kategori
-        assert.equal(stats.total, 2993, 'Dataset total must be exactly 2,993');
+        // Assert exactly 1,225 verified UMKM, 6 Kecamatan, 5 Kategori
+        assert.equal(stats.total, 1225, 'Dataset total must be exactly 1,225');
         assert.equal(Object.keys(stats.perKecamatan).length, 6, 'Must have exactly 6 Kecamatan');
         assert.equal(Object.keys(stats.perKategori).length, 5, 'Must have exactly 5 Kategori');
 
-        // Bogor Barat is 781 (26.10%)
-        assert.equal(stats.perKecamatan['Bogor Barat'], 781);
+        // Bogor Barat is 342 (27.9%)
+        assert.equal(stats.perKecamatan['Bogor Barat'], 342);
         const bogorBaratPct = Math.round((stats.perKecamatan['Bogor Barat'] / stats.total) * 100);
-        assert.equal(bogorBaratPct, 26, 'Bogor Barat percentage must round to 26%');
+        assert.equal(bogorBaratPct, 28, 'Bogor Barat percentage must round to 28%');
     });
 
     await t.test('[T1-01.4] Research Steps section contains 3 sequential guided phases with photos', () => {
@@ -93,7 +93,7 @@ test('Tier 1: Feature 2 — Visitor Map (Map Pengunjung) Core Rendering & Pins',
     await t.test('[T1-02.3] Custom SVG pin generators adhere to locked DESIGN.md category tokens', () => {
         const categoryColors: Record<string, string> = {
             Kuliner: '#E11D74',
-            Fashion: '#FF8F00',
+            Fashion: '#0EA5E9',
             Jasa: '#000000',
             Kerajinan: '#2E8B3C',
             Teknologi: '#2538B8',
@@ -106,8 +106,8 @@ test('Tier 1: Feature 2 — Visitor Map (Map Pengunjung) Core Rendering & Pins',
         }
     });
 
-    await t.test('[T1-02.4] All 2,993 UMKM points map to valid latitude and longitude coordinates', () => {
-        assert.equal(dataset.length, 2993);
+    await t.test('[T1-02.4] All 1,225 UMKM points map to valid latitude and longitude coordinates', () => {
+        assert.equal(dataset.length, 1225);
         for (const item of dataset) {
             assert.ok(!isNaN(item.latitude), `Invalid latitude in item ${item.id_umkm}`);
             assert.ok(!isNaN(item.longitude), `Invalid longitude in item ${item.id_umkm}`);
@@ -139,7 +139,7 @@ test('Tier 1: Feature 3 — Visitor Map Search, Filters & Radius Calculation', a
     await t.test('[T1-03.2] Category pill filtering restricts results strictly to selected category', () => {
         const res = simulateGetUmkm({ kategori: 'Kerajinan' });
         assert.equal(res.status, 200);
-        assert.equal(res.data.pagination.total, 200, 'Kerajinan must have exactly 200 records');
+        assert.equal(res.data.pagination.total, 69, 'Kerajinan must have exactly 69 records');
         for (const item of res.data.data) {
             assert.equal(item.kategori, 'Kerajinan');
         }
@@ -180,10 +180,10 @@ test('Tier 1: Feature 3 — Visitor Map Search, Filters & Radius Calculation', a
 
 test('Tier 1: Feature 4 — UMKM Detail Modal (State 2) & Data Attribution', async (t) => {
     await t.test('[T1-04.1] Opening detail modal displays full item specifications', () => {
-        const res = simulateGetUmkmDetail('UMKM0001');
+        const res = simulateGetUmkmDetail('UMKM-BGR-0001');
         assert.equal(res.status, 200);
         const item = (res.data as Record<string, unknown>).data as Record<string, unknown>;
-        assert.equal(item.id_umkm, 'UMKM0001');
+        assert.equal(item.id_umkm, 'UMKM-BGR-0001');
         assert.ok(typeof item.nama_umkm === 'string' && item.nama_umkm.length > 0);
         assert.ok(typeof item.alamat === 'string' && item.alamat.length > 0);
         assert.ok(typeof item.kecamatan === 'string');
@@ -193,7 +193,7 @@ test('Tier 1: Feature 4 — UMKM Detail Modal (State 2) & Data Attribution', asy
     });
 
     await t.test('[T1-04.2] Detail modal includes mandatory SUMBER DATA attribution', () => {
-        const res = simulateGetUmkmDetail('UMKM0001');
+        const res = simulateGetUmkmDetail('UMKM-BGR-0001');
         assert.equal(res.status, 200);
         const item = (res.data as Record<string, unknown>).data as Record<string, unknown>;
         assert.ok('source' in item, "Detail object must contain 'source' attribute for SUMBER DATA");
@@ -201,7 +201,7 @@ test('Tier 1: Feature 4 — UMKM Detail Modal (State 2) & Data Attribution', asy
     });
 
     await t.test('[T1-04.3] Detail modal displays category badge and color token', () => {
-        const res = simulateGetUmkmDetail('UMKM0001');
+        const res = simulateGetUmkmDetail('UMKM-BGR-0001');
         const item = (res.data as Record<string, unknown>).data as Record<string, unknown>;
         assert.ok(['Kuliner', 'Fashion', 'Jasa', 'Kerajinan', 'Teknologi'].includes(item.kategori as string));
     });
@@ -285,7 +285,7 @@ test('Tier 1: Feature 5 — Multi-Modal Routing Engine (Motor, Mobil, Jalan Kaki
     });
 
     await t.test('[T1-05.4] Routing by UMKM ID resolves destination coordinates automatically', () => {
-        const res = simulateGetRouting({ dest_id: 'UMKM0001', start_lat: -6.59, start_lng: 106.79, mode: 'motor' });
+        const res = simulateGetRouting({ dest_id: 'UMKM-BGR-0001', start_lat: -6.59, start_lng: 106.79, mode: 'motor' });
         assert.equal(res.status, 200);
         assert.equal((res.data as Record<string, unknown>).success, true);
     });
@@ -402,12 +402,12 @@ test('Tier 1: Feature 8 — Backend API Route Handlers Contract & Data Fidelity'
     await t.test('[T1-08.1] GET /api/umkm/statistics returns exact category and district breakdowns', () => {
         const res = simulateGetStatistics({});
         assert.equal(res.status, 200);
-        assert.equal(res.data.total_umkm, 2993);
-        assert.equal(res.data.per_kategori.Kuliner, 2212);
-        assert.equal(res.data.per_kategori.Jasa, 301);
-        assert.equal(res.data.per_kategori.Fashion, 230);
-        assert.equal(res.data.per_kategori.Kerajinan, 200);
-        assert.equal(res.data.per_kategori.Teknologi, 50);
+        assert.equal(res.data.total_umkm, 1225);
+        assert.equal(res.data.per_kategori.Kuliner, 971);
+        assert.equal(res.data.per_kategori.Jasa, 59);
+        assert.equal(res.data.per_kategori.Fashion, 99);
+        assert.equal(res.data.per_kategori.Kerajinan, 69);
+        assert.equal(res.data.per_kategori.Teknologi, 27);
     });
 
     await t.test('[T1-08.2] GET /api/umkm/map returns Point FeatureCollection within Bounding Box', () => {
@@ -431,10 +431,10 @@ test('Tier 1: Feature 8 — Backend API Route Handlers Contract & Data Fidelity'
     });
 
     await t.test('[T1-08.4] GET /api/umkm/[id] fetches correct item and preserves source attribute', () => {
-        const res = simulateGetUmkmDetail('UMKM0100');
+        const res = simulateGetUmkmDetail('UMKM-BGR-0100');
         assert.equal(res.status, 200);
         const item = (res.data as Record<string, unknown>).data as Record<string, unknown>;
-        assert.equal(item.id_umkm, 'UMKM0100');
+        assert.equal(item.id_umkm, 'UMKM-BGR-0100');
         assert.ok('source' in item);
     });
 

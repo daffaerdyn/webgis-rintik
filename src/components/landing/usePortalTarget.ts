@@ -2,14 +2,18 @@
 
 import { useSyncExternalStore } from "react";
 
-const emptySubscribe = () => () => {};
+function subscribeToDom(callback: () => void): () => void {
+  if (typeof document === "undefined") return () => {};
+  const observer = new MutationObserver(callback);
+  observer.observe(document.body, { childList: true, subtree: true });
+  return () => observer.disconnect();
+}
 
-/** Resolves a client-only DOM portal container safely after hydration. */
+/** Resolves a client-only DOM portal container safely across hydration and SPA navigation. */
 export function usePortalTarget(elementId: string): HTMLElement | null {
-  const isClient = useSyncExternalStore(
-    emptySubscribe,
-    () => true,
-    () => false
+  return useSyncExternalStore(
+    subscribeToDom,
+    () => (typeof document !== "undefined" ? document.getElementById(elementId) : null),
+    () => null
   );
-  return isClient ? document.getElementById(elementId) : null;
 }

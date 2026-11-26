@@ -5,30 +5,36 @@ import Link from "next/link";
 import {
   ChevronLeft,
   ChevronRight,
-  ChevronDown,
   X,
   MapPin,
-  Check,
   AlertCircle,
   Sliders,
   Info,
   RotateCcw,
   Store,
   Compass,
-  ArrowRight,
   Search,
-  Star,
   Layers,
   Plus,
   Minus,
   Crosshair,
   BarChart2,
+  MousePointerClick,
 } from "lucide-react";
-import { KATEGORI_RINTIK } from "@/lib/constants";
+import { KATEGORI_RINTIK, TOTAL_UMKM_VALID, TANGGAL_VALIDASI_DATASET } from "@/lib/constants";
+import { formatJarak, type ProximityResult } from "@/lib/proximity";
+import UmkmDetailFields, { UmkmRatingHarga } from "./UmkmDetailFields";
 import type { UmkmItem } from "./MapPengunjungUI";
+import type { OpenFreeMapStyleType } from "./MapLibreCore";
+import MapLayerBasemapControls from "./MapLayerBasemapControls";
+import ModernSelect, { type ModernSelectOption } from "./ModernSelect";
 
 export type AnalysisCompetitor = UmkmItem;
 
+/**
+ * Hasil analisis lokasi (PRD FR-18 / AC-15). Selalu dihitung ulang secara sinkron dari parameter
+ * terbaru (titik + kategori + radius), sehingga tidak pernah menampilkan hasil lama (FR-19 / AC-16).
+ */
 export interface AnalysisResultData {
   parameter: {
     latitude: number;
@@ -36,22 +42,14 @@ export interface AnalysisResultData {
     radius_meter: number;
     kategori: string;
   };
-  buffer?: unknown;
   umkm_sejenis: {
     jumlah: number;
-    terdekat?: UmkmItem[];
-    daftar?: UmkmItem[];
+    terdekat: UmkmItem[];
+    daftar: UmkmItem[];
+    /** jumlah UMKM sejenis yang koordinatnya hanya tingkat kelurahan */
+    koordinat_kelurahan: number;
   };
-  fasilitas_dalam_radius?: {
-    sekolah?: number;
-    poi?: number;
-  } | null;
-  fasilitas_terdekat?: {
-    sekolah_terdekat?: string | null;
-    jarak_sekolah_meter?: number | null;
-    jalan_terdekat?: string | null;
-    jarak_jalan_meter?: number | null;
-  } | null;
+  proximity: ProximityResult;
 }
 
 export interface MapCalonUsahaUIProps {
@@ -67,6 +65,7 @@ export interface MapCalonUsahaUIProps {
   analysisData: AnalysisResultData | null;
   isCategoryModalOpen: boolean;
   onToggleCategoryModal: () => void;
+  onSetCategoryModalOpen?: (open: boolean) => void;
   isResultPanelOpen: boolean;
   onToggleResultPanel: () => void;
   onResetParameters: () => void;
@@ -96,6 +95,10 @@ export interface MapCalonUsahaUIProps {
   onToggleShowSekolah: () => void;
   showPermukiman: boolean;
   onToggleShowPermukiman: () => void;
+  showOvertureBuildings?: boolean;
+  onToggleOvertureBuildings?: () => void;
+  basemapStyle?: OpenFreeMapStyleType;
+  onChangeBasemapStyle?: (style: OpenFreeMapStyleType) => void;
 
   // Zoom In/Out
   onZoomIn?: () => void;
@@ -115,6 +118,7 @@ export function MapCalonUsahaUI({
   analysisData,
   isCategoryModalOpen,
   onToggleCategoryModal,
+  onSetCategoryModalOpen,
   isResultPanelOpen,
   onToggleResultPanel,
   onResetParameters,
@@ -140,14 +144,30 @@ export function MapCalonUsahaUI({
   onToggleShowSekolah,
   showPermukiman,
   onToggleShowPermukiman,
+  showOvertureBuildings,
+  onToggleOvertureBuildings,
+  basemapStyle,
+  onChangeBasemapStyle,
   onZoomIn,
   onZoomOut,
 }: MapCalonUsahaUIProps) {
   const [competitorSearchKeyword, setCompetitorSearchKeyword] = useState("");
+  const [isLocationHintOpen, setIsLocationHintOpen] = useState(true);
 
   const activeCategoryToken = selectedCategory
     ? KATEGORI_RINTIK[selectedCategory] || { warna: "var(--brand-orange)", nama: selectedCategory }
     : null;
+
+  const categorySelectOptions = useMemo<ModernSelectOption<string>[]>(
+    () =>
+      Object.values(KATEGORI_RINTIK).map((cat) => ({
+        value: cat.id,
+        triggerLabel: cat.nama,
+        label: cat.nama,
+        dotColor: cat.warna,
+      })),
+    []
+  );
 
   // Filter daftar kompetitor jika pengguna mengetik di panel pencarian sisi kiri
   const filteredCompetitors = useMemo(() => {
@@ -212,7 +232,7 @@ export function MapCalonUsahaUI({
             <button
               type="button"
               onClick={onToggleResultPanel}
-              className="sm:hidden flex items-center gap-1 px-3 py-1.5 rounded-full bg-[var(--brand-red)] text-white shadow-md text-xs font-bold transition-all shrink-0 active:scale-95"
+              className="sm:hidden flex items-center gap-1 px-3 py-1.5 rounded-full bg-[var(--brand-red)] text-white shadow-md text-xs font-bold transition-colors shrink-0 active:scale-95"
             >
               <BarChart2 className="w-3.5 h-3.5" />
               <span>Hasil ({analysisData.umkm_sejenis.jumlah})</span>
@@ -222,31 +242,35 @@ export function MapCalonUsahaUI({
 
         {/* ROW 2: Category Selector + Buffer Range (Wraps cleanly on mobile, fits on tablet) */}
         <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 py-0.5 sm:py-0">
-          {/* C. BUTTON PILIH KATEGORI */}
-          <button
-            type="button"
-            onClick={onToggleCategoryModal}
-            className={`flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full shadow-md text-xs sm:text-sm font-bold transition-all shrink-0 touch-manipulation focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] cursor-pointer active:scale-[0.98] ${
-              selectedCategory
-                ? "bg-[var(--brand-orange)] text-[var(--ink-on-dark)] border border-[var(--brand-orange)] hover:bg-[var(--brand-orange-hover)]"
-                : "bg-[var(--brand-red)] text-white border border-[var(--brand-red)] hover:bg-[var(--brand-red-dark)]"
-            }`}
+          {/* C. DROPDOWN MODERN PILIH KATEGORI */}
+          <ModernSelect
+            value={selectedCategory ?? ""}
+            onChange={onSelectCategory}
+            options={categorySelectOptions}
+            leadingIcon={<Store className="w-3.5 h-3.5 sm:w-4 sm:h-4" />}
+            menuTitle="Pilih Kategori Usaha"
+            ariaLabel="Pilih Kategori Usaha"
+            placeholder="Pilih Kategori"
             title="Pilih Kategori Usaha"
-          >
-            <Store className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-white shrink-0" />
-            <span className="text-white font-bold whitespace-nowrap">
-              {selectedCategory || "Pilih Kategori"}
-            </span>
-            <ChevronDown
-              className={`w-3.5 h-3.5 sm:w-4 sm:h-4 text-white shrink-0 transition-transform duration-150 ${
-                isCategoryModalOpen ? "rotate-180" : ""
-              }`}
-            />
-          </button>
+            open={isCategoryModalOpen}
+            onOpenChange={(next) => {
+              if (onSetCategoryModalOpen) {
+                onSetCategoryModalOpen(next);
+              } else if (next !== isCategoryModalOpen) {
+                onToggleCategoryModal();
+              }
+            }}
+            minMenuWidth={240}
+            triggerClassName={`gap-1.5 sm:gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full shadow-md text-xs sm:text-sm font-bold shrink-0 touch-manipulation cursor-pointer ${
+              selectedCategory
+                ? "bg-[var(--brand-orange)] text-[var(--ink-on-dark)] border-[var(--brand-orange)] hover:bg-[var(--brand-orange-hover)]"
+                : "bg-[var(--brand-red)] text-[var(--ink-on-dark)] border-[var(--brand-red)] hover:bg-[var(--brand-red-dark)]"
+            }`}
+          />
 
           {/* D. BAR PENENTUAN BUFFER / RADIUS */}
           {candidatePoint && (
-            <div className="bg-[var(--bg-surface-white)] rounded-full px-2.5 sm:px-4 py-1.5 sm:py-2 shadow-md border border-[var(--border-subtle)] flex items-center justify-between sm:justify-start gap-1.5 sm:gap-2.5 w-full sm:w-auto shrink-0 animate-in fade-in duration-150">
+            <div className="bg-[var(--bg-surface-white)] rounded-full px-2.5 sm:px-4 py-1.5 sm:py-2 shadow-md border border-[var(--border-subtle)] flex items-center justify-between sm:justify-start gap-1.5 sm:gap-2.5 w-full sm:w-auto shrink-0">
               <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 w-[88px] sm:w-[122px]">
                 <Sliders className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--brand-orange)] shrink-0" />
                 <span className="text-[11px] sm:text-sm font-bold text-[var(--ink-primary)] whitespace-nowrap tabular-nums">
@@ -285,73 +309,12 @@ export function MapCalonUsahaUI({
         </div>
       </div>
 
-      {/* FLOATING CATEGORY SELECTOR MODAL / DROPDOWN (Rendered at top-level so it is never clipped by overflow-x) */}
-      {isCategoryModalOpen && (
-        <>
-          {/* Backdrop klik luar untuk menutup */}
-          <div
-            className="fixed inset-0 z-40 pointer-events-auto"
-            onClick={onToggleCategoryModal}
-          />
-          {/* Dropdown Card */}
-          <div className="absolute top-16 left-4 sm:left-[340px] pointer-events-auto bg-[var(--bg-surface-white)] rounded-2xl shadow-2xl border border-[var(--border-subtle)] p-4 w-64 max-w-[calc(100vw-32px)] flex flex-col gap-2.5 z-50 animate-in fade-in zoom-in-95 duration-75 ease-out">
-            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2 px-1">
-              <span className="text-sm font-bold text-[var(--ink-primary)] flex items-center gap-1.5">
-                <Store className="w-4 h-4 text-[var(--brand-orange)]" />
-                <span>Pilih Kategori Usaha</span>
-              </span>
-              <button
-                type="button"
-                onClick={onToggleCategoryModal}
-                className="p-1 rounded-full text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--color-bg)] transition-colors cursor-pointer"
-                title="Tutup Pilihan Kategori"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-1.5">
-              {Object.values(KATEGORI_RINTIK).map((cat) => {
-                const isSelected = selectedCategory === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => onSelectCategory(cat.id)}
-                    style={{
-                      backgroundColor: isSelected ? cat.warna : "transparent",
-                      color: isSelected ? "var(--color-white)" : "var(--ink-primary)",
-                    }}
-                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold border transition-all cursor-pointer active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
-                      isSelected
-                        ? "border-transparent shadow-sm"
-                        : "border-[var(--border-subtle)] hover:bg-[var(--color-bg)]"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span
-                        className="w-3 h-3 rounded-full"
-                        style={{
-                          backgroundColor: isSelected ? "var(--color-white)" : cat.warna,
-                        }}
-                      />
-                      <span>{cat.nama}</span>
-                    </div>
-                    {isSelected && <Check className="w-4 h-4 text-white" />}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </>
-      )}
-
       {/* 2. ONBOARDING SPOTLIGHT TOOLTIPS (Mockup Map-Calon UMKM-2, 3) */}
       {/* Tooltip Langkah 2: Titik Lokasi (Sembunyikan jika notifikasi guardrail sedang aktif) */}
       {currentStep === 2 && !guardrailWarning && (
-        <div className="absolute top-24 left-1/2 -translate-x-1/2 pointer-events-auto">
-          <div className="bg-[var(--brand-orange)] text-[var(--ink-on-dark)] px-4 py-2 rounded-full text-sm font-extrabold shadow-xl flex items-center gap-2 border-2 border-[var(--color-white)]">
-            <MapPin className="w-4 h-4" />
+        <div className="absolute top-28 lg:top-20 left-1/2 -translate-x-1/2 pointer-events-auto z-20 max-w-[calc(100vw-24px)]">
+          <div className="bg-[var(--brand-orange)] text-[var(--ink-on-dark)] px-4 py-2 rounded-full text-xs sm:text-sm font-extrabold shadow-xl flex items-center gap-2 border-2 border-[var(--color-white)]">
+            <MapPin className="w-4 h-4 shrink-0" />
             <span>Cari Titik Lokasi UMKM-Mu (Klik pada peta Kota Bogor)</span>
           </div>
         </div>
@@ -384,33 +347,77 @@ export function MapCalonUsahaUI({
         </div>
       )}
 
-      {/* 5. BOTTOM-CENTER FLOATING LEGEND (Map-Calon UMKM-Hasil analisis spasial) */}
+      {/* 5. BOTTOM-CENTER FLOATING LEGEND & POPOVER PILIH TITIK LOKASI LAIN */}
       {candidatePoint && (
-        <div className="absolute bottom-16 sm:bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 pointer-events-auto bg-[var(--bg-surface-white)] px-2.5 py-1 sm:px-4 sm:py-2 rounded-full shadow-lg border border-[var(--border-subtle)] flex items-center gap-1.5 sm:gap-4 text-[11px] sm:text-sm font-semibold z-10 max-w-[calc(100vw-24px)] whitespace-nowrap">
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-            <span className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-[var(--brand-orange)] border border-[var(--color-white)] shrink-0" />
-            <span className="text-[var(--ink-primary)]">
-              <span className="hidden sm:inline">Titik </span>Kandidat
-            </span>
-          </div>
+        <div className="absolute bottom-16 sm:bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 pointer-events-none flex flex-col items-center gap-2.5 z-20 max-w-[calc(100vw-24px)]">
+          {isLocationHintOpen && (
+            <div
+              role="status"
+              className="pointer-events-auto relative bg-[var(--bg-surface-white)] text-[var(--ink-primary)] px-3.5 py-2.5 rounded-2xl shadow-lg border border-[var(--border-cream)] flex items-center gap-2.5 max-w-[calc(100vw-32px)] sm:max-w-md animate-in fade-in slide-in-from-bottom-2 duration-150 motion-reduce:animate-none"
+            >
+              <span className="w-7 h-7 rounded-full bg-[var(--color-bg)] border border-[var(--border-cream)] flex items-center justify-center shrink-0">
+                <MousePointerClick className="w-4 h-4 text-[var(--brand-orange)]" />
+              </span>
+              <p className="text-xs font-medium text-[var(--ink-secondary)] leading-snug">
+                <span className="font-bold text-[var(--ink-primary)]">Ingin pilih titik lokasi lain?</span>{" "}
+                Klik wilayah mana saja di peta atau geser pin kandidat.
+              </p>
+              <button
+                type="button"
+                onClick={() => setIsLocationHintOpen(false)}
+                className="p-1 rounded-full text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--color-bg)] transition-colors shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                title="Tutup keterangan"
+                aria-label="Tutup keterangan pilih titik lokasi lain"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+              <span
+                aria-hidden="true"
+                className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-3 h-3 rotate-45 bg-[var(--bg-surface-white)] border-r border-b border-[var(--border-cream)]"
+              />
+            </div>
+          )}
 
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-            <span
-              className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full border border-[var(--color-white)] shrink-0"
-              style={{
-                backgroundColor: activeCategoryToken?.warna || "var(--cat-kuliner)",
-              }}
-            />
-            <span className="text-[var(--ink-primary)]">
-              <span className="hidden sm:inline">UMKM </span>Sejenis ({selectedCategory})
-            </span>
-          </div>
+          <div className="pointer-events-auto bg-[var(--bg-surface-white)] px-2.5 py-1 sm:px-4 sm:py-2 rounded-full shadow-lg border border-[var(--border-subtle)] flex items-center gap-1.5 sm:gap-4 text-[11px] sm:text-sm font-semibold whitespace-nowrap">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+              <span className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-[var(--brand-orange)] border border-[var(--color-white)] shrink-0" />
+              <span className="text-[var(--ink-primary)]">
+                <span className="hidden sm:inline">Titik </span>Kandidat
+              </span>
+            </div>
 
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-            <span className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full border-2 border-dashed border-[var(--brand-orange)] shrink-0" />
-            <span className="text-[var(--ink-muted)]">
-              <span className="hidden sm:inline">Radius </span>{radiusMeters >= 1000 ? `${radiusMeters / 1000} KM` : `${radiusMeters} m`}
-            </span>
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+              <span
+                className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full border border-[var(--color-white)] shrink-0"
+                style={{
+                  backgroundColor: activeCategoryToken?.warna || "var(--cat-kuliner)",
+                }}
+              />
+              <span className="text-[var(--ink-primary)]">
+                <span className="hidden sm:inline">UMKM </span>Sejenis ({selectedCategory})
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+              <span className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full border-2 border-dashed border-[var(--brand-orange)] shrink-0" />
+              <span className="text-[var(--ink-muted)]">
+                <span className="hidden sm:inline">Radius </span>{radiusMeters >= 1000 ? `${radiusMeters / 1000} KM` : `${radiusMeters} m`}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsLocationHintOpen((prev) => !prev)}
+              className={`ml-0.5 p-1 rounded-full transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+                isLocationHintOpen
+                  ? "bg-[var(--color-bg)] text-[var(--brand-orange)]"
+                  : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--color-bg)]"
+              }`}
+              title={isLocationHintOpen ? "Sembunyikan keterangan ubah titik" : "Tampilkan keterangan ubah titik"}
+              aria-label="Toggle keterangan pilih titik lokasi lain"
+            >
+              <Info className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
       )}
@@ -421,7 +428,7 @@ export function MapCalonUsahaUI({
           <button
             type="button"
             onClick={onToggleResultPanel}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-full bg-[var(--brand-red)] hover:bg-[var(--brand-red-dark)] text-white shadow-xl text-sm font-extrabold transition-all cursor-pointer active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] border border-white/20"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-full bg-[var(--brand-red)] hover:bg-[var(--brand-red-dark)] text-white shadow-xl text-sm font-extrabold transition-colors cursor-pointer active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] border border-white/20"
             title="Buka Papan Hasil Analisis Spasial"
           >
             <BarChart2 className="w-4 h-4" />
@@ -487,7 +494,7 @@ export function MapCalonUsahaUI({
 
           {/* Result Content */}
           <div className="flex-1 overflow-y-auto p-4 space-y-3.5 text-sm">
-            {/* Card Utama: Jumlah Kompetitor Sejenis */}
+            {/* Card Utama: Jumlah UMKM Sejenis */}
             <div className="p-3.5 rounded-2xl bg-[var(--color-bg)] border border-[var(--border-cream)] text-center">
               <div className="text-4xl font-black text-[var(--brand-red)]">
                 {analysisData.umkm_sejenis.jumlah}
@@ -497,30 +504,68 @@ export function MapCalonUsahaUI({
               </div>
             </div>
 
-            {/* 2 Proximity Cards: Jarak Jalan & Jarak Sekolah */}
-            <div className="grid grid-cols-2 gap-2.5">
-              <div className="p-3 rounded-xl bg-white border border-[var(--border-subtle)] shadow-sm">
-                <span className="text-xs font-bold text-[var(--ink-muted)] block truncate">
-                  Jalan Terdekat
-                </span>
-                <div className="text-base font-extrabold text-[var(--ink-primary)] mt-0.5">
-                  {analysisData.fasilitas_terdekat?.jarak_jalan_meter != null
-                    ? `± ${analysisData.fasilitas_terdekat.jarak_jalan_meter} m`
-                    : "± 24 m"}
-                </div>
-              </div>
+            {/* Proximity Analysis (PRD FR-17): hanya objek yang tersedia di dataset final */}
+            {(() => {
+              const p = analysisData.proximity;
+              const jalanText = p.jalan_terdekat
+                ? formatJarak(p.jalan_terdekat.jarak_meter)
+                : p.jalanTersedia
+                ? "Tidak ditemukan"
+                : "Tidak dapat dihitung";
+              const jalanSub = p.jalan_terdekat
+                ? p.jalan_terdekat.nama || p.jalan_terdekat.kelas || "Jalan tanpa nama"
+                : p.jalanTersedia
+                ? "Tidak ada segmen jalan"
+                : "Data jalan belum dapat dimuat";
+              const sekolahText = p.sekolah_terdekat
+                ? formatJarak(p.sekolah_terdekat.jarak_meter)
+                : p.sekolahTersedia
+                ? "Tidak ditemukan"
+                : "Tidak dapat dihitung";
+              const sekolahSub = p.sekolah_terdekat
+                ? `${p.sekolah_terdekat.nama}${p.sekolah_terdekat.jenis ? ` (${p.sekolah_terdekat.jenis})` : ""}`
+                : p.sekolahTersedia
+                ? "Tidak ada data sekolah"
+                : "Data sekolah belum dapat dimuat";
+              return (
+                <>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="p-3 rounded-xl bg-white border border-[var(--border-subtle)] shadow-sm min-w-0">
+                      <span className="text-xs font-bold text-[var(--ink-muted)] block truncate">
+                        Jalan Terdekat
+                      </span>
+                      <div className="text-base font-extrabold text-[var(--ink-primary)] mt-0.5">
+                        {jalanText}
+                      </div>
+                      <span className="text-xs text-[var(--ink-muted)] block truncate" title={jalanSub}>
+                        {jalanSub}
+                      </span>
+                    </div>
 
-              <div className="p-3 rounded-xl bg-white border border-[var(--border-subtle)] shadow-sm">
-                <span className="text-xs font-bold text-[var(--ink-muted)] block truncate">
-                  Sekolah Terdekat
-                </span>
-                <div className="text-base font-extrabold text-[var(--ink-primary)] mt-0.5">
-                  {analysisData.fasilitas_terdekat?.jarak_sekolah_meter != null
-                    ? `± ${analysisData.fasilitas_terdekat.jarak_sekolah_meter} m`
-                    : "± 142 m"}
-                </div>
-              </div>
-            </div>
+                    <div className="p-3 rounded-xl bg-white border border-[var(--border-subtle)] shadow-sm min-w-0">
+                      <span className="text-xs font-bold text-[var(--ink-muted)] block truncate">
+                        Sekolah Terdekat
+                      </span>
+                      <div className="text-base font-extrabold text-[var(--ink-primary)] mt-0.5">
+                        {sekolahText}
+                      </div>
+                      <span className="text-xs text-[var(--ink-muted)] block truncate" title={sekolahSub}>
+                        {sekolahSub}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between p-3 rounded-xl bg-white border border-[var(--border-subtle)] text-xs sm:text-sm">
+                    <span className="font-bold text-[var(--ink-muted)]">Sekolah dalam radius</span>
+                    <span className="font-extrabold text-[var(--ink-primary)]">
+                      {p.sekolah_dalam_radius != null
+                        ? `${p.sekolah_dalam_radius.toLocaleString("id-ID")} lokasi`
+                        : "Tidak dapat dihitung"}
+                    </span>
+                  </div>
+                </>
+              );
+            })()}
 
             {/* List UMKM Sejenis Terdekat (Interactive - Menampilkan info ke panel kiri seperti ss2) */}
             <div>
@@ -535,9 +580,10 @@ export function MapCalonUsahaUI({
                       onSetCompetitorSidebarState("LIST");
                       if (!isLeftPanelOpen) onToggleLeftPanel();
                     }}
-                    className="text-xs font-bold text-[var(--brand-red)] hover:underline focus-visible:ring-1 focus-visible:ring-[var(--focus-ring)] rounded cursor-pointer transition-colors"
+                    className="inline-flex items-center gap-0.5 text-xs font-bold text-[var(--brand-red)] hover:underline focus-visible:ring-1 focus-visible:ring-[var(--focus-ring)] rounded cursor-pointer transition-colors"
                   >
-                    Lihat semua ({analysisData.umkm_sejenis.jumlah}) →
+                    <span>Lihat semua ({analysisData.umkm_sejenis.jumlah})</span>
+                    <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 )}
               </div>
@@ -554,7 +600,7 @@ export function MapCalonUsahaUI({
                       type="button"
                       onClick={() => onSelectCompetitor(comp)}
                       title={`Klik untuk melihat detail ${comp.nama_umkm}`}
-                      className={`w-full flex items-center justify-between p-2.5 rounded-xl border text-left transition-all active:scale-[0.99] cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+                      className={`w-full flex items-center justify-between p-2.5 rounded-xl border text-left transition-colors active:scale-[0.99] cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
                         isSelected
                           ? "bg-[var(--color-bg)] border-[var(--brand-orange)] shadow-xs"
                           : "bg-white border-[var(--border-subtle)] hover:border-[var(--brand-orange)] hover:bg-[var(--color-bg)]"
@@ -580,7 +626,7 @@ export function MapCalonUsahaUI({
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
                         <span className="text-[var(--brand-red)] font-bold text-xs sm:text-sm">
-                          ± {comp.jarak_meter != null ? `${comp.jarak_meter} m` : "215 m"}
+                          {comp.jarak_meter != null ? `± ${formatJarak(comp.jarak_meter)}` : "—"}
                         </span>
                         <ChevronRight className="w-4 h-4 text-[var(--ink-muted)]" />
                       </div>
@@ -590,7 +636,7 @@ export function MapCalonUsahaUI({
 
                 {analysisData.umkm_sejenis.jumlah === 0 && (
                   <div className="p-3.5 text-center text-[var(--ink-muted)] bg-white rounded-xl border border-[var(--border-subtle)] text-xs sm:text-sm">
-                    Tidak ada kompetitor sejenis dalam radius ini.
+                    Tidak ada UMKM sejenis dalam radius ini.
                   </div>
                 )}
               </div>
@@ -600,13 +646,26 @@ export function MapCalonUsahaUI({
             <div className="p-3.5 rounded-xl bg-[var(--color-bg)] border border-[var(--color-primary)] text-[var(--ink-primary)] text-xs sm:text-sm flex gap-2.5">
               <Info className="w-4 h-4 text-[var(--brand-orange)] shrink-0 mt-0.5" />
               <span>
-                Informasi pendukung dari 1.225 data UMKM (dikumpulkan 23 Sep 2026), bukan penilaian kelayakan lokasi.
+                Informasi pendukung dari {TOTAL_UMKM_VALID.toLocaleString("id-ID")} data UMKM (dikumpulkan {TANGGAL_VALIDASI_DATASET}), bukan penilaian kelayakan lokasi.
+                {analysisData.umkm_sejenis.koordinat_kelurahan > 0 && (
+                  <>
+                    {" "}
+                    {analysisData.umkm_sejenis.koordinat_kelurahan.toLocaleString("id-ID")} dari{" "}
+                    {analysisData.umkm_sejenis.jumlah.toLocaleString("id-ID")} UMKM sejenis memakai koordinat
+                    tingkat kelurahan, sehingga jaraknya bersifat perkiraan.
+                  </>
+                )}{" "}
+                Data stasiun dan terminal belum tersedia sehingga tidak dianalisis.
               </span>
             </div>
           </div>
 
           {/* Action Button: Ubah Parameter */}
-          <div className="p-3.5 bg-[var(--color-bg)] border-t border-[var(--border-cream)]">
+          <div className="p-3.5 bg-[var(--color-bg)] border-t border-[var(--border-cream)] space-y-2">
+            <p className="flex items-center justify-center gap-1.5 text-xs font-medium text-[var(--ink-secondary)] text-center">
+              <MapPin className="w-3.5 h-3.5 text-[var(--brand-orange)] shrink-0" />
+              <span>Klik wilayah lain di peta atau geser pin untuk pindah titik</span>
+            </p>
             <button
               type="button"
               onClick={onResetParameters}
@@ -624,16 +683,16 @@ export function MapCalonUsahaUI({
       {isLeftPanelOpen && candidatePoint && (
         <div className="absolute top-[86px] sm:top-[68px] left-0 sm:left-4 right-0 sm:right-auto bottom-0 sm:bottom-6 w-full max-w-full sm:max-w-[380px] bg-[var(--bg-surface-white)] sm:rounded-2xl shadow-2xl border-t sm:border border-[var(--border-subtle)] flex flex-col pointer-events-auto overflow-hidden z-30 animate-in fade-in slide-in-from-left-4 duration-200">
           {/* STATE 1: LIST VIEW (SESUAI SS2) */}
-          {competitorSidebarState === "LIST" && (
+          {(competitorSidebarState === "LIST" || !selectedCompetitor) && (
             <div className="flex flex-col h-full">
               {/* Header Panel */}
               <div className="p-4 bg-[var(--color-bg)] border-b border-[var(--border-cream)] flex items-start justify-between">
                 <div>
                   <h2 className="text-base font-bold text-[var(--ink-primary)]">
-                    {competitorList.length.toLocaleString("id-ID")} UMKM di Kota Bogor
+                    {competitorList.length.toLocaleString("id-ID")} UMKM sejenis dalam radius
                   </h2>
                   <p className="text-xs sm:text-sm text-[var(--ink-muted)] mt-0.5">
-                    Diurutkan terdekat dari titik referensi Anda
+                    Diurutkan dari yang terdekat ke titik kandidat
                   </p>
                 </div>
                 <button
@@ -646,7 +705,7 @@ export function MapCalonUsahaUI({
                 </button>
               </div>
 
-              {/* Pencarian di dalam daftar kompetitor sejenis */}
+              {/* Pencarian di dalam daftar UMKM sejenis */}
               <div className="p-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-white)]">
                 <div className="flex items-center bg-[var(--color-bg)] rounded-xl px-3.5 py-2 border border-[var(--border-subtle)] gap-2">
                   <Search className="w-4 h-4 text-[var(--ink-muted)] shrink-0" />
@@ -687,7 +746,7 @@ export function MapCalonUsahaUI({
                       <div
                         key={item.id_umkm || idx}
                         onClick={() => onSelectCompetitor(item)}
-                        className={`group flex flex-col gap-1.5 p-3.5 rounded-xl border transition-all cursor-pointer shadow-sm active:scale-[0.99] ${
+                        className={`group flex flex-col gap-1.5 p-3.5 rounded-xl border transition-colors cursor-pointer shadow-sm active:scale-[0.99] ${
                           isSelected
                             ? "bg-[var(--color-bg)] border-[var(--brand-orange)] ring-1 ring-[var(--brand-orange)]"
                             : "bg-[var(--bg-surface-white)] hover:bg-[var(--color-bg)] border-[var(--border-subtle)] hover:border-[var(--brand-orange)]"
@@ -709,14 +768,14 @@ export function MapCalonUsahaUI({
                         </div>
 
                         <p className="text-xs sm:text-sm text-[var(--ink-muted)] line-clamp-1">
-                          {item.deskripsi_produk || "Produk kreatif khas Kota Bogor"}
+                          {item.deskripsi_produk || "Deskripsi tidak tersedia"}
                         </p>
 
                         <div className="flex items-center justify-between text-xs sm:text-sm pt-1.5 border-t border-[var(--border-subtle)]">
                           <span className="flex items-center gap-1.5 text-[var(--ink-secondary)] truncate">
                             <MapPin className="w-3.5 h-3.5 text-[var(--brand-red)] shrink-0" />
                             <span className="truncate">
-                              {item.kelurahan || item.kecamatan || "Kota Bogor"}
+                              {item.kelurahan || item.kecamatan || "Wilayah tidak tersedia"}
                             </span>
                           </span>
 
@@ -781,14 +840,7 @@ export function MapCalonUsahaUI({
                       {selectedCompetitor.kategori}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 mt-1.5 text-xs sm:text-sm text-[var(--ink-muted)]">
-                    <span className="font-semibold flex items-center gap-1 text-[var(--ink-primary)]">
-                      <Star className="w-4 h-4 fill-[var(--brand-orange)] text-[var(--brand-orange)]" />
-                      <span>{selectedCompetitor.rating || "4.8"}</span>
-                    </span>
-                    <span>·</span>
-                    <span>{selectedCompetitor.range_harga || "Rp 15.000 - Rp 100.000"}</span>
-                  </div>
+                  <UmkmRatingHarga umkm={selectedCompetitor} />
                 </div>
 
                 {/* Highlight Jarak dari Calon Lokasi Usaha */}
@@ -796,7 +848,7 @@ export function MapCalonUsahaUI({
                   <div className="flex items-center gap-2.5">
                     <MapPin className="w-4 h-4 text-[var(--brand-red)] shrink-0" />
                     <div>
-                      <span className="text-xs font-bold text-orange-900 block uppercase tracking-wider">
+                      <span className="text-xs font-bold text-[var(--ink-secondary)] block">
                         Jarak dari Titik Calon Usaha
                       </span>
                       <span className="text-base font-extrabold text-[var(--brand-red)]">
@@ -809,62 +861,7 @@ export function MapCalonUsahaUI({
                   </span>
                 </div>
 
-                {/* Structured Attributes */}
-                <div className="space-y-3.5 text-sm">
-                  <div>
-                    <span className="font-bold text-[var(--ink-muted)] text-xs sm:text-sm block">
-                      Deskripsi Produk
-                    </span>
-                    <p className="text-[var(--ink-secondary)] mt-0.5 text-xs sm:text-sm leading-relaxed">
-                      {selectedCompetitor.deskripsi_produk ||
-                        "Menghasilkan ragam produk berkualitas khas Kota Bogor dengan proses kreatif dan bahan baku lokal pilihan."}
-                    </p>
-                  </div>
-
-                  <div>
-                    <span className="font-bold text-[var(--ink-muted)] text-xs sm:text-sm block">
-                      Alamat
-                    </span>
-                    <p className="text-[var(--ink-secondary)] mt-0.5 text-xs sm:text-sm">
-                      {selectedCompetitor.alamat || "Kota Bogor, Jawa Barat"}
-                    </p>
-                  </div>
-
-                  <div>
-                    <span className="font-bold text-[var(--ink-muted)] text-xs sm:text-sm block">
-                      Kelurahan / Kecamatan
-                    </span>
-                    <p className="text-[var(--ink-secondary)] mt-0.5 font-medium text-xs sm:text-sm">
-                      {selectedCompetitor.kelurahan || "-"}, {selectedCompetitor.kecamatan || "Kota Bogor"}
-                    </p>
-                  </div>
-
-                  <div>
-                    <span className="font-bold text-[var(--ink-muted)] text-xs sm:text-sm block">
-                      Koordinat
-                    </span>
-                    <p className="font-mono text-[var(--ink-secondary)] mt-0.5 text-xs sm:text-sm">
-                      {selectedCompetitor.latitude.toFixed(6)}, {selectedCompetitor.longitude.toFixed(6)}
-                    </p>
-                  </div>
-
-                  <div>
-                    <span className="font-bold text-[var(--ink-muted)] text-xs sm:text-sm block">
-                      Sumber Data
-                    </span>
-                    <p className="text-[var(--ink-muted)] text-xs sm:text-sm mt-0.5">
-                      Dinas Koperasi dan UKM Kota Bogor / Validasi Survei Lapangan 23 Sep 2026
-                    </p>
-                  </div>
-                </div>
-
-                {/* Informational Box */}
-                <div className="p-3 rounded-xl bg-[var(--color-bg)] border border-[var(--color-primary)] text-[var(--ink-primary)] text-xs sm:text-sm flex gap-2.5">
-                  <Info className="w-4 h-4 text-[var(--brand-orange)] shrink-0 mt-0.5" />
-                  <span>
-                    Posisi pada peta berada di tingkat kelurahan, bukan titik presisi gerai.
-                  </span>
-                </div>
+                <UmkmDetailFields umkm={selectedCompetitor} />
               </div>
 
               {/* Action Buttons */}
@@ -901,7 +898,7 @@ export function MapCalonUsahaUI({
               onSetCompetitorSidebarState("LIST");
               onToggleLeftPanel();
             }}
-            className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-full bg-[var(--brand-orange)] hover:bg-[var(--brand-orange-hover)] text-white shadow-xl text-xs sm:text-sm font-bold transition-all cursor-pointer active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] border border-white/20"
+            className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-full bg-[var(--brand-orange)] hover:bg-[var(--brand-orange-hover)] text-white shadow-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] border border-white/20"
             title="Buka daftar UMKM sejenis"
           >
             <Store className="w-4 h-4 text-white" />
@@ -938,7 +935,7 @@ export function MapCalonUsahaUI({
                   onChange={onToggleShowUmkm}
                   className="rounded accent-[var(--brand-orange)] cursor-pointer"
                 />
-                <span className="text-[var(--ink-secondary)] font-medium text-sm">Titik UMKM (1.225)</span>
+                <span className="text-[var(--ink-secondary)] font-medium text-sm">Titik UMKM ({TOTAL_UMKM_VALID.toLocaleString("id-ID")})</span>
               </label>
 
               <label className="flex items-center gap-2.5 cursor-pointer select-none">
@@ -980,6 +977,13 @@ export function MapCalonUsahaUI({
                 />
                 <span className="text-[var(--ink-secondary)] font-medium text-sm">Area Permukiman</span>
               </label>
+
+              <MapLayerBasemapControls
+                showOvertureBuildings={showOvertureBuildings}
+                onToggleOvertureBuildings={onToggleOvertureBuildings}
+                basemapStyle={basemapStyle}
+                onChangeBasemapStyle={onChangeBasemapStyle}
+              />
             </div>
 
             <div className="pt-1.5 text-xs text-[var(--ink-muted)] border-t border-[var(--border-subtle)]">

@@ -4,16 +4,19 @@ import { useRef } from "react";
 import Image from "next/image";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { ScrollSmoother } from "gsap/ScrollSmoother";
 import { useGSAP } from "@gsap/react";
+import { useLandingScrollVersion } from "./LandingSmoothScroll";
 
 if (typeof window !== "undefined") {
-  gsap.registerPlugin(ScrollTrigger, useGSAP);
+  gsap.registerPlugin(ScrollTrigger, ScrollSmoother, useGSAP);
   ScrollTrigger.config({
     ignoreMobileResize: true,
   });
 }
 
 export function StoryScrollStage() {
+  const scrollVersion = useLandingScrollVersion();
   const stageRootRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLElement>(null);
 
@@ -37,6 +40,10 @@ export function StoryScrollStage() {
 
   useGSAP(
     () => {
+      const isTouchPrimary =
+        ScrollTrigger.isTouch === 1 ||
+        window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+      if (!scrollVersion || (!isTouchPrimary && !ScrollSmoother.get())) return;
       if (!containerRef.current) return;
 
       const isMobile = () => window.innerWidth < 640;
@@ -229,19 +236,24 @@ export function StoryScrollStage() {
           0
         );
 
+      const isTouchScroll =
+        ScrollTrigger.isTouch === 1 ||
+        window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+
       // ------------------------------------------------------------------
       // TAHAP 2 -> 4: MASTER PINNED TIMELINE (SS2 -> SS3 -> SS4)
-      // Scrub: true disinkronkan mulus oleh ScrollSmoother tanpa double-lag
-      // dan tanpa dead-zone freeze di awal pin.
+      // On touch devices, anticipatePin: 0 + native window fixed pinning
+      // prevents pin-boundary flip jitter during slow or fast swipes.
       // ------------------------------------------------------------------
       const masterTl = gsap.timeline({
         scrollTrigger: {
+          id: "story-master",
           trigger: containerRef.current,
           start: "top top",
           end: getMasterPinDistance,
           pin: true,
           pinSpacing: true,
-          anticipatePin: 1,
+          anticipatePin: isTouchScroll ? 0 : 1,
           scrub: true,
           invalidateOnRefresh: true,
         },
@@ -407,7 +419,7 @@ export function StoryScrollStage() {
         desktopMm.revert();
       };
     },
-    { scope: stageRootRef }
+    { scope: stageRootRef, dependencies: [scrollVersion], revertOnUpdate: true }
   );
 
   return (
@@ -422,10 +434,10 @@ export function StoryScrollStage() {
       {/* CATATAN: Jangan pasang transform-gpu / will-change-transform pada elemen pin (containerRef) */}
       <section
         ref={containerRef}
-        className="relative w-full h-dvh min-h-dvh bg-transparent overflow-visible selection:bg-primary selection:text-black z-20 pointer-events-none"
+        className="relative w-full h-svh min-h-svh bg-transparent overflow-visible selection:bg-primary selection:text-black z-20 pointer-events-none"
       >
         {/* Stage View Container (Always centered vertically in viewport) */}
-        <div className="relative z-10 w-full h-dvh flex items-center justify-center px-4 sm:px-8 md:px-10 lg:px-20 xl:px-24">
+        <div className="relative z-10 w-full h-svh flex items-center justify-center px-4 sm:px-8 md:px-10 lg:px-20 xl:px-24">
           {/* Photo 1: Left / Top-Left (umkm-seblak.jpg) */}
           <div
             ref={photoLeftEntryRef}
@@ -512,7 +524,7 @@ export function StoryScrollStage() {
                     RINTIK (Ruang Informasi Titik Industri Kreatif) adalah platform Web
                     GIS yang memetakan persebaran UMKM di Kota Bogor, bertujuan untuk
                     memudahkan masyarakat menemukan industri kreatif lokal sekaligus
-                    membantu pelaku usaha melakukan riset awal kelayakan lokasi bisnis
+                    membantu pelaku usaha meneliti kondisi spasial calon lokasi bisnis
                     melalui analisis geospasial yang praktis dan terukur.
                   </p>
                 </div>
@@ -531,7 +543,7 @@ export function StoryScrollStage() {
                     RINTIK (Ruang Informasi Titik Industri Kreatif) adalah platform Web
                     GIS yang memetakan persebaran UMKM di Kota Bogor, bertujuan untuk
                     memudahkan masyarakat menemukan industri kreatif lokal sekaligus
-                    membantu pelaku usaha melakukan riset awal kelayakan lokasi bisnis
+                    membantu pelaku usaha meneliti kondisi spasial calon lokasi bisnis
                     melalui analisis geospasial yang praktis dan terukur.
                   </p>
                 </div>

@@ -1,14 +1,18 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
-import { Circle, Marker, Polyline } from "react-leaflet";
-import type L from "leaflet";
-import MapLeafletCore, { BOGOR_COORDINATES } from "./MapLeafletCore";
+import * as maplibregl from "maplibre-gl";
+import MapLibreCore, {
+  BOGOR_COORDINATES,
+  type OpenFreeMapStyleType,
+} from "./MapLibreCore";
 import MapGeoJSONLayers from "./MapGeoJSONLayers";
-import MapCanvasPinLayer from "./MapCanvasPinLayer";
+import MapLibrePinLayer from "./MapLibrePinLayer";
 import {
-  createUserDotPin,
-} from "./MapCustomPins";
+  MapLibreCircle,
+  MapLibreRouteLayer,
+  MapLibreUserMarker,
+} from "./MapLibreOverlays";
 import {
   MapRoutingService,
   type RouteResult,
@@ -17,24 +21,31 @@ import {
 import MapPengunjungUI, {
   type UmkmItem,
   type VisitorSidebarState,
-  type PriceSortOrder,
-  type RatingSortOrder,
-  parsePriceRange,
 } from "./MapPengunjungUI";
 import {
-  TOTAL_UMKM_VALID,
+  matchesPriceFilter,
+  matchesRatingFilter,
+  type PriceFilterValue,
+  type RatingFilterValue,
+} from "@/lib/umkmFilters";
+import {
+  DAFTAR_KECAMATAN,
+  KATEGORI_VALID,
   isRegionMatch,
   normalizeRegionString,
 } from "@/lib/constants";
+import { loadMasterUmkm } from "@/lib/umkmData";
+import type { StatistikPersebaran } from "./MapPengunjungUI";
 
-const ALL_CATEGORIES = ["Kuliner", "Fashion", "Jasa", "Kerajinan", "Teknologi"];
+const ALL_CATEGORIES = KATEGORI_VALID;
 
 export function MapPengunjung() {
-  const mapRef = useRef<L.Map | null>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
 
   // Raw data UMKM dari API atau GeoJSON
   const [allUmkm, setAllUmkm] = useState<UmkmItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
   // Filter state (Multi-select kategori aktif semua secara default, radius 20 Km mencakup seluruh Kota Bogor)
   const [searchKeyword, setSearchKeyword] = useState("");
@@ -43,9 +54,9 @@ export function MapPengunjung() {
   const [selectedKelurahan, setSelectedKelurahan] = useState<string>("Semua");
   const [radiusMeters, setRadiusMeters] = useState<number>(20000);
 
-  // Filter urutan Angka (Harga) & Rating (Bisa salah satu atau keduanya)
-  const [priceSort, setPriceSort] = useState<PriceSortOrder>("none");
-  const [ratingSort, setRatingSort] = useState<RatingSortOrder>("none");
+  // Filter rentang Harga & Rating (Bisa salah satu atau keduanya)
+  const [priceFilter, setPriceFilter] = useState<PriceFilterValue>("all");
+  const [ratingFilter, setRatingFilter] = useState<RatingFilterValue>("all");
 
   // Koordinat lokasi pengguna / referensi asal
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number }>({
@@ -70,6 +81,8 @@ export function MapPengunjung() {
   const [showJalan, setShowJalan] = useState(false);
   const [showSekolah, setShowSekolah] = useState(true);
   const [showPermukiman, setShowPermukiman] = useState(false);
+  const [showOvertureBuildings, setShowOvertureBuildings] = useState(true);
+  const [basemapStyle, setBasemapStyle] = useState<OpenFreeMapStyleType>("bright");
 
   // Rute Navigasi State
   const [routeMode, setRouteMode] = useState<TransportMode>("motor");
@@ -97,131 +110,67 @@ export function MapPengunjung() {
     }
   }, []);
 
-  // 2. Fetch Master Data UMKM (Utamakan GeoJSON sinkron atau API /api/umkm)
+  // 2. Muat Master UMKM dari dataset final (1.225 record, PRD 10.1a).
+  //    Tidak ada nilai default buatan: record tanpa koordinat valid dibuang (FR-03, BR-04).
+  //    Jika gagal, tampilkan pesan error yang jujur, bukan daftar kosong (NFR-06, NFR-07).
   useEffect(() => {
     let isMounted = true;
-    async function loadUmkmData() {
-      setIsLoading(true);
-
-      // Coba muat GeoJSON lokal terlebih dahulu (lengkap 1.225 features)
-      try {
-        const res = await fetch("/data/master_umkm_final_update.geojson");
-        if (res.ok) {
-          const json = await res.json();
-          if (json.features && Array.isArray(json.features)) {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const items: UmkmItem[] = json.features.map((f: any, idx: number) => {
-              const p = f.properties || {};
-              const coords = f.geometry?.coordinates || [BOGOR_COORDINATES.center[1], BOGOR_COORDINATES.center[0]];
-              return {
-                id_umkm: String(p.id_umkm || p.id || idx + 1),
-                nama_umkm: String(p.nama_umkm || p.nama || "UMKM Kreatif"),
-                kategori: String(p.kategori || "Kuliner"),
-                deskripsi_produk: p.deskripsi_produk || p.deskripsi || null,
-                alamat: p.alamat || null,
-                kecamatan: normalizeRegionString(p.kecamatan),
-                kelurahan: normalizeRegionString(p.kelurahan),
-                latitude: Number(coords[1]),
-                longitude: Number(coords[0]),
-                range_harga: p.range_harga || null,
-                rating: Number(p.rating || 4.8),
-              };
-            });
-
-            if (isMounted) {
-              setAllUmkm(items);
-              setIsLoading(false);
-              return;
-            }
-          }
-        }
-      } catch (err) {
-        console.warn("Gagal memuat /data/master_umkm_final_update.geojson, mencoba /api/umkm:", err);
-      }
-
-      // Fallback ke endpoint backend /api/umkm
-      try {
-        const res = await fetch("/api/umkm?page_size=1225");
-        if (res.ok) {
-          const json = await res.json();
-          if (json.data && Array.isArray(json.data)) {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const items: UmkmItem[] = json.data.map((item: any) => ({
-              id_umkm: String(item.id_umkm),
-              nama_umkm: String(item.nama_umkm),
-              kategori: String(item.kategori),
-              deskripsi_produk: item.deskripsi_produk,
-              alamat: item.alamat,
-              kecamatan: normalizeRegionString(item.kecamatan),
-              kelurahan: normalizeRegionString(item.kelurahan),
-              latitude: Number(item.latitude),
-              longitude: Number(item.longitude),
-              range_harga: item.range_harga,
-              rating: Number(item.rating || 4.8),
-            }));
-
-            if (isMounted) {
-              setAllUmkm(items);
-            }
-          }
-        }
-      } catch (err) {
-        console.error("Gagal memuat UMKM dari API:", err);
-      } finally {
+    loadMasterUmkm()
+      .then((items) => {
+        if (isMounted) setAllUmkm(items);
+      })
+      .catch((err) => {
+        console.error("Gagal memuat dataset UMKM:", err);
+        if (isMounted) setLoadError(true);
+      })
+      .finally(() => {
         if (isMounted) setIsLoading(false);
-      }
-    }
-
-    loadUmkmData();
+      });
     return () => {
       isMounted = false;
     };
   }, []);
 
   // 3. Hitung Jarak dan Filter Data UMKM secara Komprehensif
-  const { filteredUmkm, categoryCounts } = useMemo(() => {
-    const counts: Record<string, number> = {
-      Kuliner: 0,
-      Fashion: 0,
-      Jasa: 0,
-      Kerajinan: 0,
-      Teknologi: 0,
+  const { filteredUmkm, categoryCounts, priceFilterCounts, ratingFilterCounts, statistik } = useMemo(() => {
+    // Jumlah per kategori/harga/rating pada filter: mengikuti semua filter aktif KECUALI dimensi dirinya sendiri,
+    // sehingga pengguna melihat berapa UMKM yang cocok sebelum memilih opsi.
+    const counts: Record<string, number> = Object.fromEntries(ALL_CATEGORIES.map((c) => [c, 0]));
+    const priceCounts: Record<PriceFilterValue, number> = {
+      all: 0,
+      hemat: 0,
+      menengah: 0,
+      premium: 0,
+    };
+    const ratingCounts: Record<RatingFilterValue, number> = {
+      all: 0,
+      below_4_7: 0,
+      equal_4_7: 0,
+      above_4_7: 0,
     };
 
     const searchLower = searchKeyword.trim().toLowerCase();
     const isAllKec = selectedKecamatan === "Semua";
     const isAllKel = selectedKelurahan === "Semua";
 
-    // Hitung total kategori dari seluruh master data
-    allUmkm.forEach((item) => {
-      if (counts[item.kategori] !== undefined) {
-        counts[item.kategori]++;
-      }
-    });
-
     const filtered: UmkmItem[] = [];
 
     allUmkm.forEach((item) => {
-      // 1. Filter Kategori (Multi-select: hanya tampilkan jika ada di selectedCategories)
-      if (!selectedCategories.includes(item.kategori)) {
-        return;
-      }
-
-      // 2. Filter Kecamatan (Toleran spasi, typo & normalisasi)
+      // 1. Filter Kecamatan (Toleran spasi, typo & normalisasi)
       if (!isAllKec) {
         if (!isRegionMatch(item.kecamatan, selectedKecamatan)) {
           return;
         }
       }
 
-      // 3. Filter Kelurahan (Toleran spasi, typo & normalisasi)
+      // 2. Filter Kelurahan (Toleran spasi, typo & normalisasi)
       if (!isAllKel) {
         if (!isRegionMatch(item.kelurahan, selectedKelurahan)) {
           return;
         }
       }
 
-      // 4. Filter Kata Kunci Pencarian
+      // 3. Filter Kata Kunci Pencarian
       if (searchLower) {
         const matchName = item.nama_umkm.toLowerCase().includes(searchLower);
         const matchDesc = item.deskripsi_produk?.toLowerCase().includes(searchLower) || false;
@@ -234,7 +183,7 @@ export function MapPengunjung() {
         }
       }
 
-      // 5. Hitung Jarak Geodesik ke Titik Pengguna
+      // 4. Hitung Jarak Geodesik ke Titik Pengguna
       const distKm = MapRoutingService.calculateHaversineDistanceKm(
         userCoords.lat,
         userCoords.lng,
@@ -243,8 +192,34 @@ export function MapPengunjung() {
       );
       const distMeters = Math.round(distKm * 1000);
 
-      // 6. Filter Radius Jangkauan
+      // 5. Filter Radius Jangkauan
       if (distMeters > radiusMeters) {
+        return;
+      }
+
+      const matchesCategory = selectedCategories.includes(item.kategori);
+      const matchesPrice = matchesPriceFilter(item.range_harga, priceFilter);
+      const matchesRating = matchesRatingFilter(item.rating, ratingFilter);
+
+      if (matchesPrice && matchesRating && counts[item.kategori] !== undefined) {
+        counts[item.kategori]++;
+      }
+
+      if (matchesCategory && matchesRating) {
+        priceCounts.all++;
+        if (matchesPriceFilter(item.range_harga, "hemat")) priceCounts.hemat++;
+        else if (matchesPriceFilter(item.range_harga, "menengah")) priceCounts.menengah++;
+        else if (matchesPriceFilter(item.range_harga, "premium")) priceCounts.premium++;
+      }
+
+      if (matchesCategory && matchesPrice) {
+        ratingCounts.all++;
+        if (matchesRatingFilter(item.rating, "below_4_7")) ratingCounts.below_4_7++;
+        else if (matchesRatingFilter(item.rating, "equal_4_7")) ratingCounts.equal_4_7++;
+        else if (matchesRatingFilter(item.rating, "above_4_7")) ratingCounts.above_4_7++;
+      }
+
+      if (!matchesCategory || !matchesPrice || !matchesRating) {
         return;
       }
 
@@ -254,49 +229,33 @@ export function MapPengunjung() {
       });
     });
 
-    // 7. Urutkan berdasarkan Angka (Harga) dan/atau Rating jika dipilih, fallback ke jarak terdekat
-    filtered.sort((a, b) => {
-      const priceA = parsePriceRange(a.range_harga);
-      const priceB = parsePriceRange(b.range_harga);
-      const ratingA = a.rating ?? 0;
-      const ratingB = b.rating ?? 0;
+    // 6. Urutkan terdekat dari titik referensi pengguna
+    filtered.sort((a, b) => (a.jarak_meter || 0) - (b.jarak_meter || 0));
 
-      // Case 1: Keduanya aktif (Rating & Harga)
-      if (ratingSort !== "none" && priceSort !== "none") {
-        const ratingDiff = ratingSort === "desc" ? ratingB - ratingA : ratingA - ratingB;
-        if (Math.abs(ratingDiff) > 0.001) {
-          return ratingDiff;
-        }
-        const priceDiff = priceSort === "asc" ? priceA.min - priceB.min : priceB.max - priceA.max;
-        if (priceDiff !== 0) {
-          return priceDiff;
-        }
-        return (a.jarak_meter || 0) - (b.jarak_meter || 0);
-      }
+    // Statistik persebaran dihitung dari data hasil filter yang sama dengan peta & daftar
+    // (PRD BR-18, BR-19, 12.4).
+    const perKategori: Record<string, number> = Object.fromEntries(ALL_CATEGORIES.map((c) => [c, 0]));
+    const perKecamatanMap: Record<string, number> = Object.fromEntries(DAFTAR_KECAMATAN.map((k) => [k, 0]));
+    for (const item of filtered) {
+      if (perKategori[item.kategori] !== undefined) perKategori[item.kategori]++;
+      const kec = normalizeRegionString(item.kecamatan);
+      if (kec) perKecamatanMap[kec] = (perKecamatanMap[kec] ?? 0) + 1;
+    }
+    const stats: StatistikPersebaran = {
+      total: filtered.length,
+      perKategori,
+      perKecamatan: Object.entries(perKecamatanMap)
+        .map(([nama, jumlah]) => ({ nama, jumlah }))
+        .sort((a, b) => b.jumlah - a.jumlah),
+    };
 
-      // Case 2: Hanya Rating aktif
-      if (ratingSort !== "none") {
-        const ratingDiff = ratingSort === "desc" ? ratingB - ratingA : ratingA - ratingB;
-        if (Math.abs(ratingDiff) > 0.001) {
-          return ratingDiff;
-        }
-        return (a.jarak_meter || 0) - (b.jarak_meter || 0);
-      }
-
-      // Case 3: Hanya Harga (Angka) aktif
-      if (priceSort !== "none") {
-        const priceDiff = priceSort === "asc" ? priceA.min - priceB.min : priceB.max - priceA.max;
-        if (priceDiff !== 0) {
-          return priceDiff;
-        }
-        return (a.jarak_meter || 0) - (b.jarak_meter || 0);
-      }
-
-      // Case 4: Default -> Urutkan terdekat dari lokasi pengguna
-      return (a.jarak_meter || 0) - (b.jarak_meter || 0);
-    });
-
-    return { filteredUmkm: filtered, categoryCounts: counts };
+    return {
+      filteredUmkm: filtered,
+      categoryCounts: counts,
+      priceFilterCounts: priceCounts,
+      ratingFilterCounts: ratingCounts,
+      statistik: stats,
+    };
   }, [
     allUmkm,
     searchKeyword,
@@ -305,8 +264,8 @@ export function MapPengunjung() {
     selectedKelurahan,
     radiusMeters,
     userCoords,
-    priceSort,
-    ratingSort,
+    priceFilter,
+    ratingFilter,
   ]);
 
   // Status sidebar efektif: otomatis beralih ke EMPTY jika pencarian tidak menemukan hasil
@@ -343,10 +302,11 @@ export function MapPengunjung() {
 
         // Sesuaikan zoom dan batas peta dengan rute
         if (mapRef.current && res.coordinates.length > 0) {
-          // eslint-disable-next-line @typescript-eslint/no-require-imports
-          const L = require("leaflet");
-          const bounds = L.latLngBounds(res.coordinates);
-          mapRef.current.fitBounds(bounds, { padding: [60, 60], maxZoom: 16 });
+          const bounds = new maplibregl.LngLatBounds();
+          for (const [lat, lng] of res.coordinates) {
+            bounds.extend([lng, lat]);
+          }
+          mapRef.current.fitBounds(bounds, { padding: 60, maxZoom: 15.5, duration: 600 });
         }
       }
     }
@@ -375,8 +335,10 @@ export function MapPengunjung() {
     setIsLeftPanelOpen(true);
 
     if (mapRef.current) {
-      mapRef.current.setView([umkm.latitude, umkm.longitude], 16, {
-        animate: true,
+      mapRef.current.easeTo({
+        center: [umkm.longitude, umkm.latitude],
+        zoom: 15.5,
+        duration: 500,
       });
     }
   }, []);
@@ -384,8 +346,10 @@ export function MapPengunjung() {
   // Handler Recenter ke Pengguna
   const handleRecenterUser = useCallback(() => {
     if (mapRef.current) {
-      mapRef.current.setView([userCoords.lat, userCoords.lng], 14, {
-        animate: true,
+      mapRef.current.easeTo({
+        center: [userCoords.lng, userCoords.lat],
+        zoom: 14.5,
+        duration: 500,
       });
     }
   }, [userCoords]);
@@ -393,13 +357,13 @@ export function MapPengunjung() {
   // Handler Zoom In / Zoom Out
   const handleZoomIn = useCallback(() => {
     if (mapRef.current) {
-      mapRef.current.zoomIn();
+      mapRef.current.zoomIn({ duration: 220 });
     }
   }, []);
 
   const handleZoomOut = useCallback(() => {
     if (mapRef.current) {
-      mapRef.current.zoomOut();
+      mapRef.current.zoomOut({ duration: 220 });
     }
   }, []);
 
@@ -421,9 +385,17 @@ export function MapPengunjung() {
     setSelectedKecamatan("Semua");
     setSelectedKelurahan("Semua");
     setRadiusMeters(20000);
-    setPriceSort("none");
-    setRatingSort("none");
+    setPriceFilter("all");
+    setRatingFilter("all");
     setSidebarState("LIST");
+  }, []);
+
+  // Handler Pencarian: hasil pencarian langsung ditampilkan sebagai daftar (PRD FR-04),
+  // bukan tertahan di detail UMKM yang mungkin sudah tidak cocok dengan kata kunci.
+  const handleSearchChange = useCallback((value: string) => {
+    setSearchKeyword(value);
+    setSidebarState((prev) => (prev === "DETAIL" || prev === "EMPTY" ? "LIST" : prev));
+    setIsLeftPanelOpen(true);
   }, []);
 
   // Handler Pilih Kecamatan (otomatis reset kelurahan ke "Semua")
@@ -431,6 +403,9 @@ export function MapPengunjung() {
     setSelectedKecamatan(kec);
     setSelectedKelurahan("Semua");
   }, []);
+
+  const handleCloseFilter = useCallback(() => setIsFilterOpen(false), []);
+  const handleCloseRadius = useCallback(() => setIsRadiusOpen(false), []);
 
   // Markers yang dirender pada canvas peta (seluruh titik UMKM tanpa dipotong slice)
   const renderedMarkers = useMemo(() => {
@@ -440,10 +415,12 @@ export function MapPengunjung() {
 
   return (
     <div className="relative w-full h-[100dvh] overflow-hidden bg-[var(--color-bg)]">
-      {/* MAP LEAFLET CANVAS */}
-      <MapLeafletCore
+      {/* MAP MAPLIBRE WEBGL CANVAS */}
+      <MapLibreCore
         center={BOGOR_COORDINATES.center}
         zoom={BOGOR_COORDINATES.defaultZoom}
+        basemapStyle={basemapStyle}
+        showOvertureBuildings={showOvertureBuildings}
         onMapReady={(map) => {
           mapRef.current = map;
         }}
@@ -465,27 +442,23 @@ export function MapPengunjung() {
 
         {/* Lingkaran Buffer Jangkauan Pengunjung */}
         {radiusMeters > 0 && (
-          <Circle
+          <MapLibreCircle
+            id="visitor-radius"
             center={[userCoords.lat, userCoords.lng]}
             radius={radiusMeters}
-            pathOptions={{
-              color: "#2563EB",
-              weight: 2,
-              dashArray: "6, 6",
-              fillColor: "#2563EB",
-              fillOpacity: radiusMeters >= 20000 ? 0.03 : 0.1,
-            }}
+            color="#2563EB"
+            weight={2}
+            dashArray={[3, 3]}
+            fillColor="#2563EB"
+            fillOpacity={radiusMeters >= 20000 ? 0.03 : 0.1}
           />
         )}
 
         {/* Marker Titik Pengguna (Titik Biru dengan Pulse Halo) */}
-        <Marker
-          position={[userCoords.lat, userCoords.lng]}
-          icon={createUserDotPin()}
-        />
+        <MapLibreUserMarker position={[userCoords.lat, userCoords.lng]} />
 
-        {/* Marker Titik UMKM (Retina Canvas Sprite Layer + 1 Active DOM Marker) */}
-        <MapCanvasPinLayer
+        {/* Marker Titik UMKM (WebGL GPU Sprite Layer + 1 Active DOM Marker) */}
+        <MapLibrePinLayer
           pins={renderedMarkers}
           variant="category"
           selectedId={selectedUmkm?.id_umkm}
@@ -495,24 +468,17 @@ export function MapPengunjung() {
 
         {/* Polyline Rute Navigasi (Merah Sekunder #C62828) */}
         {sidebarState === "ROUTE" && routeResult && routeResult.coordinates.length > 0 && (
-          <Polyline
-            positions={routeResult.coordinates}
-            pathOptions={{
-              color: "#C62828",
-              weight: 5,
-              opacity: 0.9,
-              dashArray: routeResult.isFallback ? "6, 6" : undefined,
-              lineJoin: "round",
-              lineCap: "round",
-            }}
+          <MapLibreRouteLayer
+            coordinates={routeResult.coordinates}
+            isFallback={routeResult.isFallback}
           />
         )}
-      </MapLeafletCore>
+      </MapLibreCore>
 
       {/* FLOATING UI CONTROLS & PANELS */}
       <MapPengunjungUI
         searchKeyword={searchKeyword}
-        onSearchChange={setSearchKeyword}
+        onSearchChange={handleSearchChange}
         selectedCategories={selectedCategories}
         onToggleCategory={handleToggleCategory}
         selectedKecamatan={selectedKecamatan}
@@ -523,10 +489,12 @@ export function MapPengunjung() {
         onRadiusChange={setRadiusMeters}
         categoryCounts={categoryCounts}
         onClearFilters={handleClearFilters}
-        priceSort={priceSort}
-        onPriceSortChange={setPriceSort}
-        ratingSort={ratingSort}
-        onRatingSortChange={setRatingSort}
+        priceFilter={priceFilter}
+        onPriceFilterChange={setPriceFilter}
+        ratingFilter={ratingFilter}
+        onRatingFilterChange={setRatingFilter}
+        priceFilterCounts={priceFilterCounts}
+        ratingFilterCounts={ratingFilterCounts}
         isLeftPanelOpen={isLeftPanelOpen}
         onToggleLeftPanel={() => {
           setIsLeftPanelOpen((prev) => {
@@ -545,6 +513,7 @@ export function MapPengunjung() {
             return next;
           });
         }}
+        onCloseFilter={handleCloseFilter}
         isRadiusOpen={isRadiusOpen}
         onToggleRadius={() => {
           setIsRadiusOpen((prev) => {
@@ -553,6 +522,7 @@ export function MapPengunjung() {
             return next;
           });
         }}
+        onCloseRadius={handleCloseRadius}
         isStatisticsOpen={isStatisticsOpen}
         onToggleStatistics={() => {
           setIsStatisticsOpen((prev) => {
@@ -568,7 +538,11 @@ export function MapPengunjung() {
         sidebarState={effectiveSidebarState}
         onSetSidebarState={setSidebarState}
         umkmList={filteredUmkm}
-        totalFilteredCount={filteredUmkm.length || (allUmkm.length > 0 ? allUmkm.length : TOTAL_UMKM_VALID)}
+        totalFilteredCount={filteredUmkm.length}
+        totalDatasetCount={allUmkm.length}
+        statistik={statistik}
+        isLoading={isLoading}
+        loadError={loadError}
         selectedUmkm={selectedUmkm}
         onSelectUmkm={handleSelectUmkm}
         routeResult={routeResult}
@@ -587,6 +561,10 @@ export function MapPengunjung() {
         onToggleShowSekolah={() => setShowSekolah((prev) => !prev)}
         showPermukiman={showPermukiman}
         onToggleShowPermukiman={() => setShowPermukiman((prev) => !prev)}
+        showOvertureBuildings={showOvertureBuildings}
+        onToggleOvertureBuildings={() => setShowOvertureBuildings((prev) => !prev)}
+        basemapStyle={basemapStyle}
+        onChangeBasemapStyle={setBasemapStyle}
         onRecenterUser={handleRecenterUser}
         onZoomIn={handleZoomIn}
         onZoomOut={handleZoomOut}

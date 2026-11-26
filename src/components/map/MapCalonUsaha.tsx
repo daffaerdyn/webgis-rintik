@@ -1,24 +1,36 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { Circle, Marker } from "react-leaflet";
-import type L from "leaflet";
-import MapLeafletCore, { BOGOR_COORDINATES } from "./MapLeafletCore";
+import type * as maplibregl from "maplibre-gl";
+import MapLibreCore, {
+  BOGOR_COORDINATES,
+  type OpenFreeMapStyleType,
+} from "./MapLibreCore";
 import MapGeoJSONLayers from "./MapGeoJSONLayers";
-import MapCanvasPinLayer from "./MapCanvasPinLayer";
+import MapLibrePinLayer from "./MapLibrePinLayer";
 import {
-  createCandidatePin,
-  createUserDotPin,
-} from "./MapCustomPins";
+  MapLibreCandidateMarker,
+  MapLibreCircle,
+  MapLibreUserMarker,
+} from "./MapLibreOverlays";
 import { MapRoutingService } from "./MapRoutingService";
-import { normalizeRegionString } from "@/lib/constants";
+import { loadMasterUmkm, isKoordinatKelurahan } from "@/lib/umkmData";
+import {
+  loadJalan,
+  loadSekolah,
+  nearestJalan,
+  nearestSekolah,
+  countSekolahInRadius,
+  type JalanLine,
+  type SekolahPoint,
+} from "@/lib/proximity";
 import type { UmkmItem } from "./MapPengunjungUI";
 import MapCalonUsahaUI, {
   type AnalysisResultData,
 } from "./MapCalonUsahaUI";
 
 export function MapCalonUsaha() {
-  const mapRef = useRef<L.Map | null>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
 
   // Master UMKM list untuk fallback analisis jika API backend terkendala
   const [masterUmkm, setMasterUmkm] = useState<UmkmItem[]>([]);
@@ -40,8 +52,11 @@ export function MapCalonUsaha() {
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [isResultPanelOpen, setIsResultPanelOpen] = useState(false);
   const [guardrailWarning, setGuardrailWarning] = useState<string | null>(null);
-  const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [analysisData, setAnalysisData] = useState<AnalysisResultData | null>(null);
+
+  // Dataset objek pendukung untuk proximity analysis (PRD FR-17).
+  // undefined = sedang dimuat, null = gagal dimuat (UI menampilkan "tidak dapat dihitung").
+  const [sekolahData, setSekolahData] = useState<SekolahPoint[] | null | undefined>(undefined);
+  const [jalanData, setJalanData] = useState<JalanLine[] | null | undefined>(undefined);
 
   // State untuk Panel Kiri UMKM Sejenis (Google Maps / Map Pengunjung style ss2)
   const [selectedCompetitor, setSelectedCompetitor] = useState<UmkmItem | null>(null);
@@ -55,17 +70,19 @@ export function MapCalonUsaha() {
   const [showJalan, setShowJalan] = useState(false);
   const [showSekolah, setShowSekolah] = useState(true);
   const [showPermukiman, setShowPermukiman] = useState(false);
+  const [showOvertureBuildings, setShowOvertureBuildings] = useState(true);
+  const [basemapStyle, setBasemapStyle] = useState<OpenFreeMapStyleType>("bright");
 
   // Batas wilayah Kota Bogor (polygon rings) untuk validasi point-in-polygon presisi
   const bogorPolygonsRef = useRef<number[][][]>([]);
 
   // Zoom Actions (+ / -)
   const handleZoomIn = useCallback(() => {
-    if (mapRef.current) mapRef.current.zoomIn();
+    if (mapRef.current) mapRef.current.zoomIn({ duration: 220 });
   }, []);
 
   const handleZoomOut = useCallback(() => {
-    if (mapRef.current) mapRef.current.zoomOut();
+    if (mapRef.current) mapRef.current.zoomOut({ duration: 220 });
   }, []);
 
   // Geolocation Browser saat awal (serasi dengan Map Pengunjung)
@@ -86,41 +103,31 @@ export function MapCalonUsaha() {
     }
   }, []);
 
-  // 1. Muat GeoJSON Master UMKM untuk fallback komputasi spasial instan & pengkayaan data
+  // 1. Muat Master UMKM (dataset final 1.225, sumber yang sama dengan peta & statistik)
+  //    serta dataset jalan & sekolah untuk proximity analysis.
   useEffect(() => {
     let isMounted = true;
-    async function loadMasterData() {
-      try {
-        const res = await fetch("/data/master_umkm_final_update.geojson");
-        if (res.ok) {
-          const json = await res.json();
-          if (json.features && Array.isArray(json.features)) {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const items: UmkmItem[] = json.features.map((f: any, idx: number) => {
-              const p = f.properties || {};
-              const coords = f.geometry?.coordinates || [BOGOR_COORDINATES.center[1], BOGOR_COORDINATES.center[0]];
-              return {
-                id_umkm: String(p.id_umkm || p.id || idx + 1),
-                nama_umkm: String(p.nama_umkm || p.nama || "UMKM"),
-                kategori: String(p.kategori || "Kuliner"),
-                deskripsi_produk: p.deskripsi_produk || p.deskripsi || null,
-                alamat: p.alamat || null,
-                kecamatan: normalizeRegionString(p.kecamatan),
-                kelurahan: normalizeRegionString(p.kelurahan),
-                latitude: Number(coords[1]),
-                longitude: Number(coords[0]),
-                range_harga: p.range_harga || null,
-                rating: Number(p.rating || 4.8),
-              };
-            });
-            if (isMounted) setMasterUmkm(items);
-          }
-        }
-      } catch (err) {
-        console.warn("Gagal memuat GeoJSON untuk analisis offline:", err);
-      }
-    }
-    loadMasterData();
+    loadMasterUmkm()
+      .then((items) => {
+        if (isMounted) setMasterUmkm(items);
+      })
+      .catch((err) => console.warn("Gagal memuat dataset UMKM:", err));
+    loadSekolah()
+      .then((d) => {
+        if (isMounted) setSekolahData(d);
+      })
+      .catch((err) => {
+        console.warn("Gagal memuat dataset sekolah:", err);
+        if (isMounted) setSekolahData(null);
+      });
+    loadJalan()
+      .then((d) => {
+        if (isMounted) setJalanData(d);
+      })
+      .catch((err) => {
+        console.warn("Gagal memuat dataset jalan:", err);
+        if (isMounted) setJalanData(null);
+      });
     return () => {
       isMounted = false;
     };
@@ -156,159 +163,68 @@ export function MapCalonUsaha() {
     loadBoundary();
   }, []);
 
-  // Map kamus cepat untuk enrich detail UMKM berdasarkan ID atau Nama
-  const masterUmkmMap = useMemo(() => {
-    const map = new Map<string, UmkmItem>();
-    masterUmkm.forEach((item) => {
-      map.set(item.id_umkm, item);
-      map.set(item.nama_umkm.toLowerCase().trim(), item);
-    });
-    return map;
-  }, [masterUmkm]);
-
-  // Ref untuk debounce dan pembatalan request API latar belakang
-  const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
-  const currentReqIdRef = useRef<number>(0);
-  const circleRef = useRef<L.Circle | null>(null);
-
-  // Bersihkan timer dan request saat unmount
-  useEffect(() => {
-    return () => {
-      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-      if (abortControllerRef.current) abortControllerRef.current.abort();
-    };
-  }, []);
-
-  // Update langsung radius fisik lingkaran Leaflet di canvas tanpa delay rekonsiliasi
-  useEffect(() => {
-    if (circleRef.current && radiusMeters > 0) {
-      circleRef.current.setRadius(radiusMeters);
-    }
-  }, [radiusMeters]);
-
-  // 1. Komputasi spasial lokal INSTAN (0 ms) di memori klien
-  // Menjamin lingkaran buffer dan pin selalu 100% konsisten seketika (60 FPS, bebas lag & race condition)
+  // 2. Spatial query UMKM sejenis di dalam buffer (PRD FR-15/FR-16).
+  //    Dihitung sinkron dari parameter terbaru -> hasil tidak pernah tertinggal (FR-19, AC-16).
   const localCompetitorMarkers = useMemo(() => {
     if (!candidatePoint || !selectedCategory) return [];
-    const catLower = selectedCategory.toLowerCase();
     const result: UmkmItem[] = [];
-
-    for (let i = 0; i < masterUmkm.length; i++) {
-      const umkm = masterUmkm[i];
-      if (umkm.kategori.toLowerCase() === catLower) {
-        const distKm = MapRoutingService.calculateHaversineDistanceKm(
+    for (const umkm of masterUmkm) {
+      if (umkm.kategori !== selectedCategory) continue;
+      const distMeters = Math.round(
+        MapRoutingService.calculateHaversineDistanceKm(
           candidatePoint.lat,
           candidatePoint.lng,
           umkm.latitude,
           umkm.longitude
-        );
-        const distMeters = Math.round(distKm * 1000);
-        if (distMeters <= radiusMeters) {
-          result.push({
-            ...umkm,
-            jarak_meter: distMeters,
-          });
-        }
+        ) * 1000
+      );
+      if (distMeters <= radiusMeters) {
+        result.push({ ...umkm, jarak_meter: distMeters });
       }
     }
-
-    result.sort((a, b) => (a.jarak_meter || 0) - (b.jarak_meter || 0));
+    result.sort((a, b) => (a.jarak_meter ?? 0) - (b.jarak_meter ?? 0));
     return result;
   }, [candidatePoint, radiusMeters, selectedCategory, masterUmkm]);
 
-  // 2. Sinkronkan analysisData secara instan mengikuti pergerakan buffer lokal (0 ms)
-  useEffect(() => {
-    if (!candidatePoint || !selectedCategory) return;
+  // 3. Proximity terhadap objek terdekat (hanya bergantung pada titik kandidat)
+  const nearest = useMemo(() => {
+    if (!candidatePoint) return null;
+    return {
+      jalan: jalanData ? nearestJalan(candidatePoint.lat, candidatePoint.lng, jalanData) : null,
+      sekolah: sekolahData ? nearestSekolah(candidatePoint.lat, candidatePoint.lng, sekolahData) : null,
+    };
+  }, [candidatePoint, jalanData, sekolahData]);
 
-    setAnalysisData((prev) => ({
+  // 4. Ringkasan hasil analisis lengkap (PRD FR-18 / AC-15)
+  const analysisData: AnalysisResultData | null = useMemo(() => {
+    if (!candidatePoint || !selectedCategory || !nearest) return null;
+    return {
       parameter: {
         latitude: candidatePoint.lat,
         longitude: candidatePoint.lng,
         radius_meter: radiusMeters,
         kategori: selectedCategory,
       },
-      buffer: prev?.buffer,
       umkm_sejenis: {
         jumlah: localCompetitorMarkers.length,
         terdekat: localCompetitorMarkers.slice(0, 5),
         daftar: localCompetitorMarkers,
+        koordinat_kelurahan: localCompetitorMarkers.filter((u) => isKoordinatKelurahan(u.source)).length,
       },
-      fasilitas_dalam_radius: prev?.fasilitas_dalam_radius,
-      fasilitas_terdekat: prev?.fasilitas_terdekat || {
-        jalan_terdekat: "Jaringan Jalan Kota Bogor",
-        jarak_jalan_meter: 24,
-        sekolah_terdekat: "Fasilitas Pendidikan Terdekat",
-        jarak_sekolah_meter: 142,
+      proximity: {
+        jalan_terdekat: nearest.jalan,
+        sekolah_terdekat: nearest.sekolah,
+        sekolah_dalam_radius: sekolahData
+          ? countSekolahInRadius(candidatePoint.lat, candidatePoint.lng, radiusMeters, sekolahData)
+          : null,
+        jalanTersedia: !!jalanData,
+        sekolahTersedia: !!sekolahData,
       },
-    }));
-  }, [candidatePoint, radiusMeters, selectedCategory, localCompetitorMarkers]);
+    };
+  }, [candidatePoint, selectedCategory, radiusMeters, localCompetitorMarkers, nearest, jalanData, sekolahData]);
 
-  // 3. Request analisis API latar belakang (Debounced 300ms + AbortController)
-  // Hanya mengambil fasilitas terdekat & metadata PostGIS tanpa memblokir rendering pin
-  const requestDetailedAnalysis = useCallback(
-    (lat: number, lng: number, radius: number, category: string, immediate = false) => {
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-      }
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
-
-      const executeFetch = async () => {
-        const reqId = ++currentReqIdRef.current;
-        const controller = new AbortController();
-        abortControllerRef.current = controller;
-        setIsAnalyzing(true);
-
-        try {
-          const res = await fetch("/api/analysis/location", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              latitude: lat,
-              longitude: lng,
-              radius: radius,
-              kategori: category,
-            }),
-            signal: controller.signal,
-          });
-
-          if (res.ok && reqId === currentReqIdRef.current) {
-            const json = await res.json();
-            if (json.success && json.data) {
-              setAnalysisData((prev) => {
-                if (!prev) return json.data;
-                return {
-                  ...prev,
-                  buffer: json.data.buffer || prev.buffer,
-                  fasilitas_dalam_radius:
-                    json.data.fasilitas_dalam_radius || prev.fasilitas_dalam_radius,
-                  fasilitas_terdekat:
-                    json.data.fasilitas_terdekat || prev.fasilitas_terdekat,
-                };
-              });
-            }
-          }
-        } catch (err: unknown) {
-          if (err instanceof Error && err.name !== "AbortError") {
-            console.warn("Background analysis fetch info:", err);
-          }
-        } finally {
-          if (reqId === currentReqIdRef.current) {
-            setIsAnalyzing(false);
-          }
-        }
-      };
-
-      if (immediate) {
-        executeFetch();
-      } else {
-        debounceTimerRef.current = setTimeout(executeFetch, 300);
-      }
-    },
-    []
-  );
+  // Masih memuat dataset objek pendukung
+  const isAnalyzing = !!candidatePoint && (jalanData === undefined || sekolahData === undefined);
 
   // 4. Handler Seleksi Kategori (Langkah 1)
   const handleSelectCategory = useCallback(
@@ -316,14 +232,14 @@ export function MapCalonUsaha() {
       setSelectedCategory(category);
       setIsCategoryModalOpen(false);
       setGuardrailWarning(null);
+      setSelectedCompetitor(null);
+      setCompetitorSidebarState("LIST");
 
-      if (candidatePoint) {
-        requestDetailedAnalysis(candidatePoint.lat, candidatePoint.lng, radiusMeters, category, true);
-      } else {
+      if (!candidatePoint) {
         setCurrentStep(2);
       }
     },
-    [candidatePoint, radiusMeters, requestDetailedAnalysis]
+    [candidatePoint]
   );
 
   // Utilitas: Point-in-polygon (ray casting) untuk cek apakah klik di dalam Kota Bogor
@@ -368,15 +284,36 @@ export function MapCalonUsaha() {
       setCurrentStep(3);
       setGuardrailWarning(null);
       setIsResultPanelOpen(true);
-
-      // Eksekusi analisis langsung
-      requestDetailedAnalysis(coords.lat, coords.lng, radiusMeters, selectedCategory, true);
+      setSelectedCompetitor(null);
+      setCompetitorSidebarState("LIST");
 
       if (mapRef.current) {
-        mapRef.current.setView([coords.lat, coords.lng], 15, { animate: true });
+        // Pertahankan level zoom sebelumnya agar tidak tiba-tiba zoom in/out saat pindah titik
+        mapRef.current.easeTo({
+          center: [coords.lng, coords.lat],
+          duration: 450,
+        });
       }
     },
-    [selectedCategory, radiusMeters, requestDetailedAnalysis, isInsideBogor]
+    [selectedCategory, isInsideBogor]
+  );
+
+  // 5b. Geser marker titik kandidat secara manual (PRD FR-12 metode 2)
+  const handleCandidateDragEnd = useCallback(
+    (coords: { lat: number; lng: number }): boolean => {
+      if (!isInsideBogor(coords.lat, coords.lng)) {
+        setGuardrailWarning(
+          "Lokasi berada di luar wilayah Kota Bogor. Silakan pilih titik di dalam Kota Bogor."
+        );
+        return false;
+      }
+      setGuardrailWarning(null);
+      setSelectedCompetitor(null);
+      setCompetitorSidebarState("LIST");
+      setCandidatePoint(coords);
+      return true;
+    },
+    [isInsideBogor]
   );
 
   // 6. Handler Perubahan Radius (Langkah 3: Atur Buffer)
@@ -391,63 +328,51 @@ export function MapCalonUsaha() {
         return;
       }
 
-      // Radius state berubah seketika -> localCompetitorMarkers otomatis update dalam 0 ms
+      // Hasil analisis dihitung ulang otomatis dari radius terbaru (PRD 12.7)
+      if (!Number.isFinite(radius) || radius <= 0) return;
       setRadiusMeters(radius);
-
-      // Request backend di-debounce 300 ms agar tidak spam request saat slider digeser cepat
-      requestDetailedAnalysis(candidatePoint.lat, candidatePoint.lng, radius, selectedCategory, false);
     },
-    [selectedCategory, candidatePoint, requestDetailedAnalysis]
+    [selectedCategory, candidatePoint]
   );
 
-  // 6. Handler Klik Seleksi Kompetitor (dari Pin Peta ATAU dari Papan Hasil Analisis)
+  // 6. Handler Klik Seleksi UMKM Sejenis (dari Pin Peta ATAU dari Papan Hasil Analisis)
   const handleSelectCompetitor = useCallback(
     (comp: UmkmItem) => {
-      const fromMaster =
-        masterUmkmMap.get(String(comp.id_umkm)) ||
-        masterUmkmMap.get(comp.nama_umkm?.toLowerCase().trim());
-
-      const enriched: UmkmItem = {
-        ...comp,
-        deskripsi_produk: comp.deskripsi_produk || fromMaster?.deskripsi_produk || null,
-        alamat: comp.alamat || fromMaster?.alamat || null,
-        kecamatan: comp.kecamatan || fromMaster?.kecamatan || null,
-        kelurahan: comp.kelurahan || fromMaster?.kelurahan || null,
-        range_harga: comp.range_harga || fromMaster?.range_harga || null,
-        rating: comp.rating || fromMaster?.rating || 4.8,
-        jarak_meter: comp.jarak_meter != null ? comp.jarak_meter : fromMaster?.jarak_meter,
-      };
+      // Data diambil apa adanya dari dataset final; tidak ada pengisian nilai perkiraan (BR-04).
+      const enriched: UmkmItem = comp;
 
       setSelectedCompetitor(enriched);
       setCompetitorSidebarState("DETAIL");
       setIsLeftPanelOpen(true);
 
       if (mapRef.current) {
-        mapRef.current.setView([enriched.latitude, enriched.longitude], 16, {
-          animate: true,
+        mapRef.current.easeTo({
+          center: [enriched.longitude, enriched.latitude],
+          zoom: 15.5,
+          duration: 500,
         });
       }
     },
-    [masterUmkmMap]
+    []
   );
 
-  // Handler Recenter ke Pin Kompetitor
+  // Handler Recenter ke Pin UMKM Sejenis
   const handleRecenterCompetitor = useCallback((comp: UmkmItem) => {
     if (mapRef.current) {
-      mapRef.current.setView([comp.latitude, comp.longitude], 16, {
-        animate: true,
+      mapRef.current.easeTo({
+        center: [comp.longitude, comp.latitude],
+        zoom: 15.5,
+        duration: 500,
       });
     }
   }, []);
 
   // 7. Handler Reset / Ubah Parameter
   const handleResetParameters = useCallback(() => {
-    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-    if (abortControllerRef.current) abortControllerRef.current.abort();
     setCurrentStep(1);
     setCandidatePoint(null);
-    setAnalysisData(null);
     setSelectedCompetitor(null);
+    setCompetitorSidebarState("LIST");
     setIsLeftPanelOpen(false);
     setIsResultPanelOpen(false);
     setIsCategoryModalOpen(true);
@@ -463,35 +388,45 @@ export function MapCalonUsaha() {
           setUserCoords({ lat, lng });
           setHasUserLocation(true);
           if (mapRef.current) {
-            mapRef.current.setView([lat, lng], 15, { animate: true });
+            mapRef.current.easeTo({ center: [lng, lat], zoom: 15, duration: 500 });
           }
         },
         () => {
           if (mapRef.current) {
-            mapRef.current.setView([userCoords.lat, userCoords.lng], 15, { animate: true });
+            mapRef.current.easeTo({
+              center: [userCoords.lng, userCoords.lat],
+              zoom: 15,
+              duration: 500,
+            });
           }
         },
         { enableHighAccuracy: true, timeout: 5000 }
       );
     } else if (mapRef.current) {
-      mapRef.current.setView([userCoords.lat, userCoords.lng], 15, { animate: true });
+      mapRef.current.easeTo({
+        center: [userCoords.lng, userCoords.lat],
+        zoom: 15,
+        duration: 500,
+      });
     }
   }, [userCoords]);
 
   // 9. Handler Recenter ke Kota Bogor
   const handleRecenterBogor = useCallback(() => {
     if (mapRef.current) {
-      mapRef.current.setView(BOGOR_COORDINATES.center, BOGOR_COORDINATES.defaultZoom, {
-        animate: true,
+      mapRef.current.easeTo({
+        center: [BOGOR_COORDINATES.center[1], BOGOR_COORDINATES.center[0]],
+        zoom: BOGOR_COORDINATES.defaultZoom,
+        duration: 500,
       });
     }
   }, []);
 
-  // Kompetitor sejenis yang dirender di dalam radius buffer (langsung dari kalkulasi instan)
+  // UMKM sejenis di dalam radius buffer (langsung dari kalkulasi instan)
   const competitorMarkers: UmkmItem[] = localCompetitorMarkers;
 
   // Titik UMKM yang dirender di canvas peta:
-  // 1. Jika candidatePoint ada: tampilkan kompetitor sejenis di dalam buffer (100% cocok dengan radius circle)
+  // 1. Jika candidatePoint ada: tampilkan UMKM sejenis di dalam buffer (100% cocok dengan radius circle)
   // 2. Jika candidatePoint belum ada tapi selectedCategory ada: tampilkan UMKM sejenis di Bogor
   // 3. Jika belum pilih kategori dan showUmkm aktif: tampilkan master UMKM
   const activeUmkmPins = useMemo(() => {
@@ -501,7 +436,7 @@ export function MapCalonUsaha() {
     }
     if (selectedCategory) {
       return masterUmkm.filter(
-        (u) => u.kategori.toLowerCase() === selectedCategory.toLowerCase()
+        (u) => u.kategori === selectedCategory
       );
     }
     return masterUmkm;
@@ -509,10 +444,12 @@ export function MapCalonUsaha() {
 
   return (
     <div className="relative w-full h-[100dvh] overflow-hidden bg-[var(--color-bg)]">
-      {/* MAP LEAFLET CANVAS */}
-      <MapLeafletCore
+      {/* MAP MAPLIBRE WEBGL CANVAS */}
+      <MapLibreCore
         center={BOGOR_COORDINATES.center}
         zoom={BOGOR_COORDINATES.defaultZoom}
+        basemapStyle={basemapStyle}
+        showOvertureBuildings={showOvertureBuildings}
         onMapReady={(map) => {
           mapRef.current = map;
         }}
@@ -531,45 +468,42 @@ export function MapCalonUsaha() {
 
         {/* Lingkaran Buffer Analisis (Oranye Putus-putus Sesuai DESIGN.md) */}
         {candidatePoint && (
-          <Circle
-            ref={circleRef}
+          <MapLibreCircle
+            id="candidate-buffer"
             center={[candidatePoint.lat, candidatePoint.lng]}
             radius={radiusMeters}
-            pathOptions={{
-              color: "#FF8F00",
-              weight: 2.5,
-              dashArray: "6, 6",
-              fillColor: "#FF8F00",
-              fillOpacity: 0.16,
-            }}
+            color="#FF8F00"
+            weight={2.5}
+            dashArray={[3, 3]}
+            fillColor="#FF8F00"
+            fillOpacity={0.16}
           />
         )}
 
-        {/* Pin Titik Kandidat Toko/Store */}
+        {/* Pin Titik Kandidat (dapat digeser untuk meninjau/mengubah posisi) */}
         {candidatePoint && (
-          <Marker
+          <MapLibreCandidateMarker
             position={[candidatePoint.lat, candidatePoint.lng]}
-            icon={createCandidatePin()}
+            draggable={true}
+            onDragEnd={handleCandidateDragEnd}
+            title="Geser pin atau klik wilayah lain di peta untuk memindahkan titik kandidat"
           />
         )}
 
         {/* Marker Titik Pengguna (Titik Biru dengan Pulse Halo - Serasi Map Pengunjung) */}
         {hasUserLocation && (
-          <Marker
-            position={[userCoords.lat, userCoords.lng]}
-            icon={createUserDotPin()}
-          />
+          <MapLibreUserMarker position={[userCoords.lat, userCoords.lng]} />
         )}
 
-        {/* Pin Seluruh Titik UMKM / Kompetitor Sejenis di atas Retina Canvas Sprite Layer */}
-        <MapCanvasPinLayer
+        {/* Pin Seluruh Titik UMKM / UMKM Sejenis di atas WebGL GPU Sprite Layer */}
+        <MapLibrePinLayer
           pins={activeUmkmPins}
           variant="competitor"
           categoryOverride={selectedCategory}
           selectedId={selectedCompetitor?.id_umkm}
           onSelectPin={handleSelectCompetitor}
         />
-      </MapLeafletCore>
+      </MapLibreCore>
 
       {/* FLOATING UI CONTROLS & WIZARD */}
       <MapCalonUsahaUI
@@ -585,6 +519,7 @@ export function MapCalonUsaha() {
         analysisData={analysisData}
         isCategoryModalOpen={isCategoryModalOpen}
         onToggleCategoryModal={() => setIsCategoryModalOpen((prev) => !prev)}
+        onSetCategoryModalOpen={setIsCategoryModalOpen}
         isResultPanelOpen={isResultPanelOpen}
         onToggleResultPanel={() => setIsResultPanelOpen((prev) => !prev)}
         onResetParameters={handleResetParameters}
@@ -610,6 +545,10 @@ export function MapCalonUsaha() {
         onToggleShowSekolah={() => setShowSekolah((prev) => !prev)}
         showPermukiman={showPermukiman}
         onToggleShowPermukiman={() => setShowPermukiman((prev) => !prev)}
+        showOvertureBuildings={showOvertureBuildings}
+        onToggleOvertureBuildings={() => setShowOvertureBuildings((prev) => !prev)}
+        basemapStyle={basemapStyle}
+        onChangeBasemapStyle={setBasemapStyle}
         onZoomIn={handleZoomIn}
         onZoomOut={handleZoomOut}
       />

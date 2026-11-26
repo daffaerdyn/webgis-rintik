@@ -9,19 +9,22 @@ import { ResearchStepsSection } from "@/components/landing/ResearchStepsSection"
 
 export default function HomePage() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [backdropHost, setBackdropHost] = useState<HTMLDivElement | null>(null);
+  const [overlayHost, setOverlayHost] = useState<HTMLDivElement | null>(null);
 
   return (
-    <div className="relative min-h-dvh w-full bg-bg-cream text-stone-900 selection:bg-primary selection:text-black">
+    <div className="relative min-h-svh w-full bg-bg-cream text-stone-900 selection:bg-primary selection:text-black">
       {/* Top Fixed Floating Navigation and Drawer (outside #smooth-wrapper) */}
       <LandingNavbar isOpen={isMenuOpen} setIsOpen={setIsMenuOpen} />
 
       {/* Fixed Viewport Host Layers (outside #smooth-wrapper so fixed positioning stays locked) */}
       <div
+        ref={setBackdropHost}
         id="landing-fixed-backdrop"
         className="fixed inset-0 z-0 pointer-events-none"
         aria-hidden="true"
       />
-      <div id="landing-fixed-overlays" />
+      <div ref={setOverlayHost} id="landing-fixed-overlays" />
 
       {/* GSAP ScrollSmoother Container */}
       <LandingSmoothScroll>
@@ -34,10 +37,10 @@ export default function HomePage() {
           />
 
           {/* Stages 2 to 4C: Unified Story, Features, & District Statistics with 1 Continuous Background */}
-          <StoryStageWrapper />
+          <StoryStageWrapper backdropHost={backdropHost} />
 
           {/* Stage 4D, 5, 6, 7, 8: 3-Step Guided Research & Shutter Closing to Amber Footer */}
-          <ResearchStepsSection />
+          <ResearchStepsSection overlayHost={overlayHost} />
         </main>
       </LandingSmoothScroll>
     </div>

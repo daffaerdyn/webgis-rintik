@@ -113,7 +113,7 @@ test('Tier 4: Persona Workflows & Real-World User Journeys', async (t) => {
         // Step 1: Open distribution statistics to observe craft industry landscape
         const statsRes = simulateGetStatistics({ kategori: 'Kerajinan' });
         assert.equal(statsRes.status, 200);
-        assert.equal(statsRes.data.total_umkm, 200, 'Total craft UMKM in Bogor must be 200');
+        assert.equal(statsRes.data.total_umkm, 69, 'Total craft UMKM in Bogor must be 69');
 
         // Step 2: Switch to Calon Usaha to identify low-density opportunity in Katulampa
         const ctrl = new EntrepreneurMapController();

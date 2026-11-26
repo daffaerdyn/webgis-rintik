@@ -1,9 +1,11 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
 import { ArrowUpRight, RotateCcw } from "lucide-react";
+import { useSafeReducedMotion } from "./useSafeReducedMotion";
+import { TOTAL_UMKM_VALID } from "@/lib/constants";
 
 interface DistrictStat {
   name: string;
@@ -17,56 +19,58 @@ interface DistrictStat {
 const DISTRICT_DATA: DistrictStat[] = [
   {
     name: "Bogor Barat",
-    count: 781,
-    percentage: 26,
-    colorVar: "var(--brand-red)", // Sekunder RINTIK (Red - Highest)
+    count: 342,
+    percentage: 28,
+    colorVar: "var(--brand-red)",
     rank: 1,
-    highlight: "Kawasan terpadat industri kreatif Kota Bogor",
+    highlight: "Kuliner 272 · Fashion 25 · Kerajinan 23 (15 kelurahan)",
   },
   {
     name: "Tanah Sareal",
-    count: 531,
-    percentage: 18,
-    colorVar: "var(--cat-kuliner)", // Magenta/Pink
+    count: 255,
+    percentage: 21,
+    colorVar: "var(--cat-kuliner)",
     rank: 2,
-    highlight: "Pusat jasa, retail & usaha konter",
-  },
-  {
-    name: "Bogor Tengah",
-    count: 499,
-    percentage: 17,
-    colorVar: "var(--cat-kuliner)", // Magenta/Pink
-    rank: 3,
-    highlight: "Sentra kuliner favorit & oleh-oleh khas",
+    highlight: "Kuliner 204 · Fashion 19 · Jasa 16 (11 kelurahan)",
   },
   {
     name: "Bogor Utara",
-    count: 493,
-    percentage: 16,
-    colorVar: "var(--cat-kuliner)", // Magenta/Pink
-    rank: 4,
-    highlight: "Akses koridor Pajajaran & kafe modern",
+    count: 244,
+    percentage: 20,
+    colorVar: "var(--cat-kuliner)",
+    rank: 3,
+    highlight: "Kuliner 198 · Fashion 20 · Kerajinan 12 (8 kelurahan)",
   },
   {
     name: "Bogor Selatan",
-    count: 429,
-    percentage: 14,
-    colorVar: "var(--cat-kuliner)", // Magenta/Pink
+    count: 180,
+    percentage: 15,
+    colorVar: "var(--cat-kuliner)",
+    rank: 4,
+    highlight: "Kuliner 132 · Fashion 19 · Kerajinan 14 (16 kelurahan)",
+  },
+  {
+    name: "Bogor Tengah",
+    count: 116,
+    percentage: 9,
+    colorVar: "var(--cat-kuliner)",
     rank: 5,
-    highlight: "Sentra kerajinan tangan & agrowisata",
+    highlight: "Kuliner 97 · Jasa 7 · Fashion 5 (9 kelurahan)",
   },
   {
     name: "Bogor Timur",
-    count: 260,
-    percentage: 9,
-    colorVar: "var(--cat-kuliner)", // Magenta/Pink
+    count: 88,
+    percentage: 7,
+    colorVar: "var(--cat-kuliner)",
     rank: 6,
-    highlight: "Kawasan paling lengang, potensi pasar baru",
+    highlight: "Kuliner 68 · Fashion 11 · Kerajinan 5 (6 kelurahan)",
   },
 ];
 
-const TOTAL_UMKM = 2993;
-const MAX_DISTRICT_COUNT = 781;
+// Dataset final 1.225 UMKM (PRD 10.1a)
+const TOTAL_UMKM = TOTAL_UMKM_VALID;
+const MAX_DISTRICT_COUNT = 342;
+const TOP_PERCENT = 28;
 
 // Pure high-performance requestAnimationFrame count-up driver (60/120fps smooth)
 function animateCount(
@@ -106,14 +110,14 @@ function animateCount(
 export function KecamatanChartSection() {
   const sectionRef = useRef<HTMLElement>(null);
   const cleanupsRef = useRef<(() => void)[]>([]);
-  const prefersReducedMotion = useReducedMotion();
+  const prefersReducedMotion = useSafeReducedMotion();
 
   const [isInView, setIsInView] = useState(false);
   const [animationKey, setAnimationKey] = useState(0);
   const [activeDistrict, setActiveDistrict] = useState<string | null>(null);
 
   // Animated counters (fallback immediately to real totals when reduced motion is active)
-  const [stat1, setStat1] = useState(26);
+  const [stat1, setStat1] = useState(TOP_PERCENT);
   const [stat2, setStat2] = useState(TOTAL_UMKM);
   const [districtCounts, setDistrictCounts] = useState<number[]>(
     DISTRICT_DATA.map((d) => d.count)
@@ -125,7 +129,7 @@ export function KecamatanChartSection() {
     setIsInView(true);
 
     if (prefersReducedMotion) {
-      setStat1(26);
+      setStat1(TOP_PERCENT);
       setStat2(TOTAL_UMKM);
       setDistrictCounts(DISTRICT_DATA.map((d) => d.count));
       return;
@@ -135,12 +139,12 @@ export function KecamatanChartSection() {
     setStat2(0);
     setDistrictCounts([0, 0, 0, 0, 0, 0]);
 
-    // Stat 1: 0 -> 26%
+    // Stat 1: 0 -> 28%
     cleanupsRef.current.push(
-      animateCount(0, 26, 1500, 180, (val) => setStat1(val))
+      animateCount(0, TOP_PERCENT, 1500, 180, (val) => setStat1(val))
     );
 
-    // Stat 2: 0 -> 2.993
+    // Stat 2: 0 -> 1.225
     cleanupsRef.current.push(
       animateCount(0, TOTAL_UMKM, 1800, 260, (val) => setStat2(val))
     );
@@ -229,55 +233,79 @@ export function KecamatanChartSection() {
         <div className="lg:col-span-5 text-left min-w-0 max-w-3xl lg:max-w-none mx-auto lg:mx-0 w-full">
           {/* Heading */}
           <motion.h2
-            initial={prefersReducedMotion ? false : { opacity: 0, y: 20 }}
+            initial={{ opacity: 0, y: 20 }}
+            animate={prefersReducedMotion ? { opacity: 1, y: 0 } : undefined}
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, amount: 0.15 }}
-            transition={{ duration: 0.6, delay: 0.06, ease: "easeOut" }}
+            transition={
+              prefersReducedMotion
+                ? { duration: 0 }
+                : { duration: 0.6, delay: 0.06, ease: "easeOut" }
+            }
             className="text-[1.625rem] sm:text-3xl md:text-4xl font-extrabold text-secondary leading-[1.2] tracking-tight mb-3 sm:mb-4 break-words min-w-0"
           >
-            2.993 UMKM Tersebar di 6 Kecamatan
+            1.225 UMKM Tersebar di 6 Kecamatan
           </motion.h2>
 
           {/* Description */}
           <motion.p
-            initial={prefersReducedMotion ? false : { opacity: 0, y: 18 }}
+            initial={{ opacity: 0, y: 18 }}
+            animate={prefersReducedMotion ? { opacity: 1, y: 0 } : undefined}
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, amount: 0.15 }}
-            transition={{ duration: 0.6, delay: 0.12, ease: "easeOut" }}
+            transition={
+              prefersReducedMotion
+                ? { duration: 0 }
+                : { duration: 0.6, delay: 0.12, ease: "easeOut" }
+            }
             className="text-stone-700 text-base leading-[1.6] text-left mb-6 sm:mb-7 max-w-xl"
           >
             Setiap titik di peta RINTIK berasal dari dataset yang sama. Bogor
-            Barat menjadi kawasan terpadat dengan 781 UMKM, sedangkan Bogor
-            Timur masih paling lengang, sebuah gambaran awal sebelum Anda
-            menjelajah atau meriset lokasi usaha.
+            Barat memiliki UMKM terbanyak dalam dataset (342 UMKM), sedangkan
+            Bogor Timur paling sedikit (88 UMKM). Angka ini menggambarkan
+            cakupan dataset, bukan seluruh UMKM yang ada di Kota Bogor.
           </motion.p>
 
           {/* 3 Metric Cards: 2+1 balanced Bento on mobile (< 640px) -> 3 equal columns on sm+ */}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3.5 mb-4 sm:mb-5 max-w-xl lg:max-w-none w-full">
-            {/* Stat 1: 0 -> 26% */}
+            {/* Stat 1: 0 -> 28% */}
             <motion.div
               data-collide="true"
-              initial={prefersReducedMotion ? false : { opacity: 0, y: 16, scale: 0.97 }}
+              initial={{ opacity: 0, y: 16, scale: 0.97 }}
+              animate={
+                prefersReducedMotion ? { opacity: 1, y: 0, scale: 1 } : undefined
+              }
               whileInView={{ opacity: 1, y: 0, scale: 1 }}
               viewport={{ once: true, amount: 0.15 }}
-              transition={{ duration: 0.5, delay: 0.16, ease: "easeOut" }}
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0 }
+                  : { duration: 0.5, delay: 0.16, ease: "easeOut" }
+              }
               className="bg-secondary text-white px-3.5 py-4 sm:p-4 rounded-xl text-center shadow-xs flex flex-col justify-between min-h-[104px] sm:min-h-[120px] min-w-0"
             >
               <div className="flex-1 flex items-center justify-center text-[1.75rem] sm:text-3xl font-black text-white tracking-tight leading-none">
                 <span className="tabular-nums">{stat1}%</span>
               </div>
               <div className="text-xs text-white/92 leading-snug mt-2">
-                Konsentrasi Tertinggi (Bogor Barat)
+                Porsi Terbesar (Bogor Barat)
               </div>
             </motion.div>
 
             {/* Stat 2: 0 -> 2.993 */}
             <motion.div
               data-collide="true"
-              initial={prefersReducedMotion ? false : { opacity: 0, y: 16, scale: 0.97 }}
+              initial={{ opacity: 0, y: 16, scale: 0.97 }}
+              animate={
+                prefersReducedMotion ? { opacity: 1, y: 0, scale: 1 } : undefined
+              }
               whileInView={{ opacity: 1, y: 0, scale: 1 }}
               viewport={{ once: true, amount: 0.15 }}
-              transition={{ duration: 0.5, delay: 0.22, ease: "easeOut" }}
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0 }
+                  : { duration: 0.5, delay: 0.22, ease: "easeOut" }
+              }
               className="bg-secondary text-white px-3.5 py-4 sm:p-4 rounded-xl text-center shadow-xs flex flex-col justify-between min-h-[104px] sm:min-h-[120px] min-w-0"
             >
               <div className="flex-1 flex items-center justify-center text-[1.75rem] sm:text-3xl font-black text-white tracking-tight leading-none">
@@ -286,17 +314,24 @@ export function KecamatanChartSection() {
                 </span>
               </div>
               <div className="text-xs text-white/92 leading-snug mt-2">
-                Total UMKM Terverifikasi
+                Total UMKM dalam Dataset
               </div>
             </motion.div>
 
             {/* Stat 3: 23 Sep 2026 (Full-width horizontal strip on mobile so date never clips; 3rd column on sm+) */}
             <motion.div
               data-collide="true"
-              initial={prefersReducedMotion ? false : { opacity: 0, y: 16, scale: 0.97 }}
+              initial={{ opacity: 0, y: 16, scale: 0.97 }}
+              animate={
+                prefersReducedMotion ? { opacity: 1, y: 0, scale: 1 } : undefined
+              }
               whileInView={{ opacity: 1, y: 0, scale: 1 }}
               viewport={{ once: true, amount: 0.15 }}
-              transition={{ duration: 0.5, delay: 0.28, ease: "easeOut" }}
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0 }
+                  : { duration: 0.5, delay: 0.28, ease: "easeOut" }
+              }
               className="col-span-2 sm:col-span-1 bg-secondary text-white px-4 py-3.5 sm:p-4 rounded-xl shadow-xs flex flex-row-reverse sm:flex-col items-center justify-between gap-3 sm:gap-0 sm:text-center min-h-[56px] sm:min-h-[120px] min-w-0"
             >
               <div className="sm:flex-1 flex items-center justify-center text-base sm:text-lg md:text-xl xl:text-[22px] font-black text-white tracking-tight whitespace-nowrap tabular-nums">
@@ -310,7 +345,7 @@ export function KecamatanChartSection() {
 
           {/* Footnote */}
           <p className="text-xs sm:text-[13px] text-stone-600 leading-relaxed">
-            Sumber: OpenStreetMap, verifikasi wilayah Kota Bogor, Google Maps.
+            Sumber: OpenStreetMap, Portal SOLUSI Kota Bogor, Google Maps, verifikasi wilayah Kota Bogor.
           </p>
         </div>
 
@@ -320,10 +355,17 @@ export function KecamatanChartSection() {
         {/* Tablet & Desktop (sm+): Single-line aligned horizontal bars    */}
         {/* ============================================================== */}
         <motion.div
-          initial={prefersReducedMotion ? false : { opacity: 0, y: 20, scale: 0.99 }}
+          initial={{ opacity: 0, y: 20, scale: 0.99 }}
+          animate={
+            prefersReducedMotion ? { opacity: 1, y: 0, scale: 1 } : undefined
+          }
           whileInView={{ opacity: 1, y: 0, scale: 1 }}
           viewport={{ once: true, amount: 0.12 }}
-          transition={{ duration: 0.6, delay: 0.12, ease: "easeOut" }}
+          transition={
+            prefersReducedMotion
+              ? { duration: 0 }
+              : { duration: 0.6, delay: 0.12, ease: "easeOut" }
+          }
           className="lg:col-span-7 min-w-0 w-full max-w-3xl lg:max-w-none mx-auto lg:mx-0 bg-white/55 backdrop-blur-xl rounded-2xl sm:rounded-3xl p-5 sm:p-7 md:p-9 shadow-chart-card border border-white/70"
         >
           {/* Header row inside card with replay button & non-wrapping badge */}
@@ -349,14 +391,16 @@ export function KecamatanChartSection() {
           </div>
 
           <p className="text-xs sm:text-sm text-stone-600 mb-5 sm:mb-7">
-            Total 2.993 UMKM, diurutkan dari terbanyak. Ketuk kecamatan untuk
+            Total 1.225 UMKM, diurutkan dari terbanyak. Ketuk kecamatan untuk
             detail.
           </p>
 
           {/* District Progress Bars List */}
           <div className="space-y-2.5 sm:space-y-3.5">
             {DISTRICT_DATA.map((district, index) => {
-              const widthPct = (district.count / MAX_DISTRICT_COUNT) * 100;
+              const widthPct = Number(
+                ((district.count / MAX_DISTRICT_COUNT) * 100).toFixed(2)
+              );
               const isSelected = activeDistrict === district.name;
 
               return (
@@ -399,7 +443,7 @@ export function KecamatanChartSection() {
                           backgroundColor: district.colorVar,
                           transformOrigin: "left center",
                         }}
-                        initial={prefersReducedMotion ? { scaleX: 1 } : { scaleX: 0 }}
+                        initial={{ scaleX: 0 }}
                         animate={
                           isInView || prefersReducedMotion
                             ? { scaleX: 1 }

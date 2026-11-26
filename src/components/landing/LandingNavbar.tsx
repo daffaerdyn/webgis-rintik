@@ -2,8 +2,8 @@
 
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence, type Variants } from "framer-motion";
-import { ScrollSmoother } from "gsap/ScrollSmoother";
 import { SplitLogo } from "./SplitLogo";
+import { scrollToLandingSection } from "./scrollNavigation";
 
 interface MenuItem {
   id: string;
@@ -52,24 +52,7 @@ export function LandingNavbar({
   const handleNavClick = (e: React.MouseEvent<HTMLAnchorElement>, href: string) => {
     e.preventDefault();
     closeMenu();
-    const targetId = href.replace("#", "");
-    const smoother = ScrollSmoother.get();
-    if (targetId === "beranda") {
-      if (smoother) {
-        smoother.scrollTo(0, true);
-      } else {
-        window.scrollTo({ top: 0, behavior: "smooth" });
-      }
-      return;
-    }
-    const elem = document.getElementById(targetId);
-    if (elem) {
-      if (smoother) {
-        smoother.scrollTo(elem, true, "top top");
-      } else {
-        elem.scrollIntoView({ behavior: "smooth" });
-      }
-    }
+    scrollToLandingSection(href.replace("#", ""));
   };
 
   // Variants for vertical Text Mask Reveal
@@ -186,25 +169,25 @@ export function LandingNavbar({
                 ease: [0.65, 0, 1, 0.4], // Setengah waktu lambat dulu, lalu setengah waktu berikutnya melesat cepat
               }}
               style={{ willChange: "transform" }}
-              className="fixed top-0 left-0 w-full min-h-[56dvh] max-h-[85dvh] bg-primary z-50 shadow-2xl flex flex-col justify-between px-5 pt-5 pb-12 sm:px-8 sm:pt-7 sm:pb-14 md:px-12 md:pt-8 md:pb-16 lg:px-24 lg:pt-9 lg:pb-20 border-b-2 border-secondary/20 pt-[max(1.25rem,env(safe-area-inset-top))]"
+              className="fixed top-0 left-0 w-full max-h-[85dvh] overflow-y-auto bg-primary z-50 shadow-2xl flex flex-col px-5 pt-5 pb-9 sm:px-8 sm:pt-7 sm:pb-10 md:px-12 md:pt-8 md:pb-12 lg:px-24 lg:pt-9 lg:pb-12 border-b-2 border-secondary/20 pt-[max(1.25rem,env(safe-area-inset-top))]"
             >
               {/* Top Header Spacer Row inside Drawer (matches fixed Header height so red line aligns) */}
               <div
-                className="w-full flex items-center justify-between h-11 pointer-events-none"
+                className="w-full flex items-center justify-between h-11 shrink-0 pointer-events-none"
                 aria-hidden="true"
               >
                 <div className="w-28 sm:w-32 md:w-36 h-full" />
                 <div className="w-11 h-11" />
               </div>
 
-              {/* Center Navigation Links: Truly vertically centered with balanced optical rhythm */}
+              {/* Center Navigation Links: Balanced vertical rhythm without excess bottom margin */}
               <motion.nav
                 aria-label="Menu Utama"
                 variants={maskContainerVariants}
                 initial="closed"
                 animate="open"
                 exit="closed"
-                className="flex-1 flex flex-col items-center justify-center gap-3.5 sm:gap-4 md:gap-6 py-2 my-auto"
+                className="flex flex-col items-center justify-center gap-2.5 sm:gap-3 md:gap-4 pt-1"
               >
                 {MENU_ITEMS.map((item) => {
                   const isHovered = hoveredMenu === item.id;
@@ -218,7 +201,7 @@ export function LandingNavbar({
                           onClick={(e) => handleNavClick(e, item.href)}
                           onMouseEnter={() => setHoveredMenu(item.id)}
                           onMouseLeave={() => setHoveredMenu(null)}
-                          className={`group relative block select-none text-3xl sm:text-4xl md:text-5xl lg:text-5xl font-black tracking-widest text-center focus-visible:outline-2 focus-visible:outline-secondary rounded-md transition-[color,opacity,transform] duration-300 py-1.5 px-6 min-h-[44px] flex items-center justify-center ${
+                          className={`group relative select-none text-2xl sm:text-3xl font-extrabold tracking-wider text-center focus-visible:outline-2 focus-visible:outline-secondary rounded-md transition-[color,opacity,transform] duration-300 py-1.5 px-6 min-h-[44px] flex items-center justify-center ${
                             isHovered
                               ? "text-black opacity-100 scale-[1.03]"
                               : isOtherHovered

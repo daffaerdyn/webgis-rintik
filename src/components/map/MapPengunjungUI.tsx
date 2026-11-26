@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useMemo, useRef, useEffect } from "react";
 import Link from "next/link";
 import {
   Search,
@@ -14,25 +14,37 @@ import {
   ChevronDown,
   ChevronUp,
   ChevronLeft,
-  ChevronRight,
   Navigation,
   Crosshair,
   BarChart2,
   Bike,
   Car,
   Footprints,
-  Info,
   RotateCcw,
   Star,
+  Wallet,
 } from "lucide-react";
 import type { TransportMode, RouteResult } from "./MapRoutingService";
+import type { OpenFreeMapStyleType } from "./MapLibreCore";
+import MapLayerBasemapControls from "./MapLayerBasemapControls";
+import ModernSelect, { type ModernSelectOption } from "./ModernSelect";
 import {
   KATEGORI_RINTIK,
   DAFTAR_KECAMATAN,
   KECAMATAN_KELURAHAN_BOGOR,
-  TOTAL_UMKM_VALID,
   STATISTIK_KECAMATAN_RINTIK,
+  TANGGAL_VALIDASI_DATASET,
 } from "@/lib/constants";
+import {
+  PRICE_FILTER_OPTIONS,
+  RATING_FILTER_OPTIONS,
+  getPriceFilterLabel,
+  getRatingFilterLabel,
+  parsePriceRange,
+  type PriceFilterValue,
+  type RatingFilterValue,
+} from "@/lib/umkmFilters";
+import UmkmDetailFields, { UmkmRatingHarga } from "./UmkmDetailFields";
 
 export interface UmkmItem {
   id_umkm: string;
@@ -47,29 +59,21 @@ export interface UmkmItem {
   range_harga?: string | null;
   rating?: number | null;
   jarak_meter?: number | null;
+  /** Sumber data asli dari dataset (PRD BR-20). */
+  source?: string | null;
   foto_url?: string;
 }
 
-export type PriceSortOrder = "none" | "asc" | "desc";
-export type RatingSortOrder = "none" | "desc" | "asc";
-
-/**
- * Ekstraksi angka nominal harga (min, max) dari string range_harga
- * contoh: "Rp 15.000 - Rp 45.000" => min: 15000, max: 45000
- */
-export function parsePriceRange(rangeStr?: string | null): { min: number; max: number } {
-  if (!rangeStr) return { min: 0, max: 0 };
-  const matches = rangeStr.replace(/\./g, "").match(/\d+/g);
-  if (!matches || matches.length === 0) return { min: 0, max: 0 };
-  const num1 = parseInt(matches[0], 10) || 0;
-  const num2 = matches.length > 1 ? parseInt(matches[1], 10) || num1 : num1;
-  return {
-    min: Math.min(num1, num2),
-    max: Math.max(num1, num2),
-  };
-}
+export { parsePriceRange, type PriceFilterValue, type RatingFilterValue };
 
 export type VisitorSidebarState = "LIST" | "DETAIL" | "ROUTE" | "EMPTY";
+
+/** Statistik persebaran yang dihitung dari data hasil filter (PRD FR-07, BR-18/19). */
+export interface StatistikPersebaran {
+  total: number;
+  perKategori: Record<string, number>;
+  perKecamatan: { nama: string; jumlah: number }[];
+}
 
 export interface MapPengunjungUIProps {
   // Pencarian & Filter
@@ -86,19 +90,23 @@ export interface MapPengunjungUIProps {
   categoryCounts: Record<string, number>;
   onClearFilters: () => void;
 
-  // Filter & Urutan Angka (Harga) & Rating (Bisa salah satu atau keduanya)
-  priceSort: PriceSortOrder;
-  onPriceSortChange: (order: PriceSortOrder) => void;
-  ratingSort: RatingSortOrder;
-  onRatingSortChange: (order: RatingSortOrder) => void;
+  // Filter Rentang Harga & Rating (Bisa salah satu atau keduanya)
+  priceFilter: PriceFilterValue;
+  onPriceFilterChange: (value: PriceFilterValue) => void;
+  ratingFilter: RatingFilterValue;
+  onRatingFilterChange: (value: RatingFilterValue) => void;
+  priceFilterCounts: Record<PriceFilterValue, number>;
+  ratingFilterCounts: Record<RatingFilterValue, number>;
 
   // Toggleable Panels State (Google Maps Style)
   isLeftPanelOpen: boolean;
   onToggleLeftPanel: () => void;
   isFilterOpen: boolean;
   onToggleFilter: () => void;
+  onCloseFilter: () => void;
   isRadiusOpen: boolean;
   onToggleRadius: () => void;
+  onCloseRadius: () => void;
   isStatisticsOpen: boolean;
   onToggleStatistics: () => void;
   isLayersOpen: boolean;
@@ -111,6 +119,11 @@ export interface MapPengunjungUIProps {
   // Data UMKM & Seleksi
   umkmList: UmkmItem[];
   totalFilteredCount: number;
+  /** jumlah seluruh record dataset yang berhasil dimuat */
+  totalDatasetCount: number;
+  statistik: StatistikPersebaran;
+  isLoading: boolean;
+  loadError: boolean;
   selectedUmkm: UmkmItem | null;
   onSelectUmkm: (umkm: UmkmItem) => void;
 
@@ -133,6 +146,10 @@ export interface MapPengunjungUIProps {
   onToggleShowSekolah: () => void;
   showPermukiman: boolean;
   onToggleShowPermukiman: () => void;
+  showOvertureBuildings?: boolean;
+  onToggleOvertureBuildings?: () => void;
+  basemapStyle?: OpenFreeMapStyleType;
+  onChangeBasemapStyle?: (style: OpenFreeMapStyleType) => void;
 
   // Recenter & Zoom Actions
   onRecenterUser: () => void;
@@ -154,16 +171,20 @@ export function MapPengunjungUI({
   onRadiusChange,
   categoryCounts,
   onClearFilters,
-  priceSort,
-  onPriceSortChange,
-  ratingSort,
-  onRatingSortChange,
+  priceFilter,
+  onPriceFilterChange,
+  ratingFilter,
+  onRatingFilterChange,
+  priceFilterCounts,
+  ratingFilterCounts,
   isLeftPanelOpen,
   onToggleLeftPanel,
   isFilterOpen,
   onToggleFilter,
+  onCloseFilter,
   isRadiusOpen,
   onToggleRadius,
+  onCloseRadius,
   isStatisticsOpen,
   onToggleStatistics,
   isLayersOpen,
@@ -172,6 +193,10 @@ export function MapPengunjungUI({
   onSetSidebarState,
   umkmList,
   totalFilteredCount,
+  totalDatasetCount,
+  statistik,
+  isLoading,
+  loadError,
   selectedUmkm,
   onSelectUmkm,
   routeResult,
@@ -190,14 +215,69 @@ export function MapPengunjungUI({
   onToggleShowSekolah,
   showPermukiman,
   onToggleShowPermukiman,
+  showOvertureBuildings,
+  onToggleOvertureBuildings,
+  basemapStyle,
+  onChangeBasemapStyle,
   onRecenterUser,
   onZoomIn,
   onZoomOut,
 }: MapPengunjungUIProps) {
-  const kelurahanOptions =
-    selectedKecamatan && selectedKecamatan !== "Semua"
-      ? KECAMATAN_KELURAHAN_BOGOR[selectedKecamatan] || []
-      : [];
+  const filterButtonRef = useRef<HTMLButtonElement | null>(null);
+  const filterModalRef = useRef<HTMLDivElement | null>(null);
+  const radiusButtonRef = useRef<HTMLButtonElement | null>(null);
+  const radiusModalRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isFilterOpen && !isRadiusOpen) return;
+
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as Element | null;
+      if (!target) return;
+
+      const insideSelectMenu = Boolean(target.closest?.('[data-rintik-select-menu="true"]'));
+
+      if (isFilterOpen) {
+        const insideFilterButton = Boolean(filterButtonRef.current?.contains(target));
+        const insideFilterModal = Boolean(filterModalRef.current?.contains(target));
+        const onFilterBackdrop = Boolean(target.closest?.('[data-rintik-backdrop="filter"]'));
+        if (!insideFilterButton && !insideFilterModal && !insideSelectMenu && !onFilterBackdrop) {
+          onCloseFilter();
+        }
+      }
+
+      if (isRadiusOpen) {
+        const insideRadiusButton = Boolean(radiusButtonRef.current?.contains(target));
+        const insideRadiusModal = Boolean(radiusModalRef.current?.contains(target));
+        const onRadiusBackdrop = Boolean(target.closest?.('[data-rintik-backdrop="radius"]'));
+        if (!insideRadiusButton && !insideRadiusModal && !onRadiusBackdrop) {
+          onCloseRadius();
+        }
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (document.querySelector('[data-rintik-select-menu="true"]')) return;
+      if (isFilterOpen) onCloseFilter();
+      if (isRadiusOpen) onCloseRadius();
+    };
+
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown, true);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isFilterOpen, isRadiusOpen, onCloseFilter, onCloseRadius]);
+
+  const kelurahanOptions = useMemo(
+    () =>
+      selectedKecamatan && selectedKecamatan !== "Semua"
+        ? KECAMATAN_KELURAHAN_BOGOR[selectedKecamatan] || []
+        : [],
+    [selectedKecamatan]
+  );
 
   // Hitung jumlah filter aktif (Kategori non-default, Kecamatan, Kelurahan, Harga, Rating)
   const activeFilterCount = useMemo(() => {
@@ -205,19 +285,124 @@ export function MapPengunjungUI({
     if (selectedCategories.length < 5) count += 1;
     if (selectedKecamatan !== "Semua") count += 1;
     if (selectedKelurahan !== "Semua") count += 1;
-    if (priceSort !== "none") count += 1;
-    if (ratingSort !== "none") count += 1;
+    if (priceFilter !== "all") count += 1;
+    if (ratingFilter !== "all") count += 1;
     return count;
-  }, [selectedCategories, selectedKecamatan, selectedKelurahan, priceSort, ratingSort]);
+  }, [selectedCategories, selectedKecamatan, selectedKelurahan, priceFilter, ratingFilter]);
 
   const hasActiveFilter = activeFilterCount > 0;
+
+  const kecamatanSelectOptions = useMemo<ModernSelectOption<string>[]>(
+    () => [
+      {
+        value: "Semua",
+        triggerLabel: "Kecamatan: Semua",
+        label: "Semua Kecamatan",
+        rightMeta: "Kota Bogor",
+      },
+      ...DAFTAR_KECAMATAN.map((kec) => ({
+        value: kec,
+        triggerLabel: kec,
+        label: kec,
+        rightMeta: `${(KECAMATAN_KELURAHAN_BOGOR[kec] || []).length} kelurahan`,
+      })),
+    ],
+    []
+  );
+
+  const kelurahanSelectOptions = useMemo<ModernSelectOption<string>[]>(
+    () => [
+      {
+        value: "Semua",
+        triggerLabel: selectedKecamatan === "Semua" ? "Kelurahan: Pilih Kec." : "Kelurahan: Semua",
+        label: "Semua Kelurahan",
+        rightMeta: selectedKecamatan === "Semua" ? undefined : selectedKecamatan,
+      },
+      ...kelurahanOptions.map((kel) => ({
+        value: kel,
+        triggerLabel: kel,
+        label: kel,
+      })),
+    ],
+    [selectedKecamatan, kelurahanOptions]
+  );
+
+  const pricePopoverOptions = useMemo<ModernSelectOption<PriceFilterValue>[]>(
+    () =>
+      PRICE_FILTER_OPTIONS.map((opt) => ({
+        value: opt.value,
+        triggerLabel: opt.triggerLabel,
+        label: opt.label,
+        inlineMeta: opt.badge,
+        description: opt.description,
+        count: priceFilterCounts[opt.value],
+        icon: <Wallet className="w-3.5 h-3.5" />,
+      })),
+    [priceFilterCounts]
+  );
+
+  const priceQuickOptions = useMemo<ModernSelectOption<PriceFilterValue>[]>(
+    () =>
+      PRICE_FILTER_OPTIONS.map((opt) => ({
+        value: opt.value,
+        triggerLabel: opt.shortLabel,
+        label: opt.label,
+        inlineMeta: opt.badge,
+        description: opt.description,
+        count: priceFilterCounts[opt.value],
+        icon: <Wallet className="w-3.5 h-3.5" />,
+      })),
+    [priceFilterCounts]
+  );
+
+  const ratingPopoverOptions = useMemo<ModernSelectOption<RatingFilterValue>[]>(
+    () =>
+      RATING_FILTER_OPTIONS.map((opt) => ({
+        value: opt.value,
+        triggerLabel: opt.triggerLabel,
+        label: opt.label,
+        inlineMeta: opt.badge,
+        description: opt.description,
+        count: ratingFilterCounts[opt.value],
+        icon: <Star className="w-3.5 h-3.5" />,
+      })),
+    [ratingFilterCounts]
+  );
+
+  const ratingQuickOptions = useMemo<ModernSelectOption<RatingFilterValue>[]>(
+    () =>
+      RATING_FILTER_OPTIONS.map((opt) => ({
+        value: opt.value,
+        triggerLabel: opt.shortLabel,
+        label: opt.label,
+        inlineMeta: opt.badge,
+        description: opt.description,
+        count: ratingFilterCounts[opt.value],
+        icon: <Star className="w-3.5 h-3.5" />,
+      })),
+    [ratingFilterCounts]
+  );
+
+  const listSubtitle = useMemo(() => {
+    const activeParts: string[] = [];
+    if (priceFilter !== "all") activeParts.push(`Harga ${getPriceFilterLabel(priceFilter)}`);
+    if (ratingFilter !== "all") activeParts.push(`Rating ${getRatingFilterLabel(ratingFilter)}`);
+    if (activeParts.length === 0) {
+      return "Diurutkan terdekat dari titik referensi Anda";
+    }
+    return `Terdekat dengan filter ${activeParts.join(" dan ")}`;
+  }, [priceFilter, ratingFilter]);
 
   // Batasi jumlah kartu yang dirender di DOM awal (50 item) + infinite scroll otomatis agar ringan
   const [visibleCount, setVisibleCount] = useState<number>(50);
 
-  useEffect(() => {
+  // Reset jumlah kartu saat daftar hasil berubah. Dilakukan saat render (pola "adjusting state
+  // when a prop changes" dari React), bukan di useEffect, agar tidak memicu render berantai.
+  const [prevUmkmList, setPrevUmkmList] = useState(umkmList);
+  if (prevUmkmList !== umkmList) {
+    setPrevUmkmList(umkmList);
     setVisibleCount(50);
-  }, [umkmList]);
+  }
 
   const visibleUmkmList = useMemo(() => {
     return umkmList.slice(0, visibleCount);
@@ -291,20 +476,21 @@ export function MapPengunjungUI({
           {/* C. FILTER BUTTON & FLOATING POPOVER */}
           <div className="relative shrink-0">
             <button
+              ref={filterButtonRef}
               type="button"
               onClick={onToggleFilter}
-              className={`flex items-center gap-1 sm:gap-1.5 px-3 sm:px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-full text-xs sm:text-sm font-semibold shadow-md border transition-all whitespace-nowrap shrink-0 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] cursor-pointer ${hasActiveFilter
-                ? "bg-[var(--brand-orange)] text-white border-[var(--brand-orange)] shadow-orange-500/20"
+              className={`flex items-center gap-1 sm:gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full text-xs sm:text-sm font-semibold shadow-md border transition-colors whitespace-nowrap shrink-0 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] cursor-pointer ${hasActiveFilter
+                ? "bg-[var(--brand-orange)] text-[var(--ink-on-dark)] border-[var(--brand-orange)]"
                 : isFilterOpen
                   ? "bg-[var(--bg-surface-white)] text-[var(--brand-orange)] border-[var(--brand-orange)] ring-2 ring-[var(--brand-orange)]/20"
                   : "bg-[var(--bg-surface-white)] text-[var(--ink-primary)] border-[var(--border-subtle)] hover:bg-[var(--color-bg)]"
                 }`}
-              title="Buka Filter Kategori, Wilayah, dan Urutan Data"
+              title="Buka Filter Kategori, Wilayah, Harga, dan Rating"
             >
               <Filter className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               <span>Filter</span>
               {hasActiveFilter && (
-                <span className="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-white text-[var(--brand-orange)] text-[10px] sm:text-xs font-black flex items-center justify-center shadow-xs">
+                <span className="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-[var(--bg-surface-white)] text-[var(--brand-orange)] text-[10px] sm:text-xs font-black flex items-center justify-center shadow-xs">
                   {activeFilterCount}
                 </span>
               )}
@@ -318,25 +504,28 @@ export function MapPengunjungUI({
             {/* Backdrop Mobile untuk Filter */}
             {isFilterOpen && (
               <div
-                className="fixed inset-0 bg-black/40 z-40 sm:hidden pointer-events-auto animate-in fade-in duration-150"
-                onClick={onToggleFilter}
+                data-rintik-backdrop="filter"
+                className="fixed inset-0 bg-black/40 z-40 sm:hidden pointer-events-auto"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCloseFilter();
+                }}
               />
             )}
 
             {/* FLOATING FILTER POPOVER CARD */}
             {isFilterOpen && (
               <div
-                className={`fixed sm:absolute inset-x-3 sm:inset-x-auto bottom-3 sm:bottom-auto sm:top-full sm:mt-2 bg-[var(--bg-surface-white)] rounded-2xl p-4 sm:p-5 shadow-2xl border border-[var(--border-subtle)] sm:w-[440px] max-h-[80vh] sm:max-h-[85vh] overflow-y-auto z-50 animate-in fade-in zoom-in-95 duration-150 flex flex-col gap-3.5 sm:gap-4 pointer-events-auto ${isLeftPanelOpen ? "sm:left-16" : "sm:left-0"
+                ref={filterModalRef}
+                className={`fixed sm:absolute inset-x-3 sm:inset-x-auto bottom-3 sm:bottom-auto sm:top-full sm:mt-2 bg-[var(--bg-surface-white)] rounded-2xl p-4 sm:p-5 shadow-lg border border-[var(--border-subtle)] sm:w-[440px] max-h-[80vh] sm:max-h-[85vh] overflow-y-auto rintik-scroll z-50 animate-dropdown-in flex flex-col gap-3.5 sm:gap-4 pointer-events-auto ${isLeftPanelOpen ? "sm:left-16" : "sm:left-0"
                   }`}
               >
                 {/* Header with Title + Live Result + Reset */}
                 <div className="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
-                  <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-full bg-orange-50 border border-orange-200 flex items-center justify-center text-[var(--brand-orange)] shrink-0">
-                      <Filter className="w-4 h-4" />
-                    </div>
+                  <div className="flex items-center gap-2.5">
+                    <Filter className="w-4 h-4 text-[var(--brand-orange)] shrink-0" />
                     <div>
-                      <h3 className="text-sm font-bold text-[var(--ink-primary)]">Filter & Urutan UMKM</h3>
+                      <h3 className="text-sm font-bold text-[var(--ink-primary)]">Filter UMKM</h3>
                       <p className="text-xs text-[var(--ink-muted)]">Kategori, wilayah, harga & rating</p>
                     </div>
                   </div>
@@ -344,7 +533,7 @@ export function MapPengunjungUI({
                     <button
                       type="button"
                       onClick={onClearFilters}
-                      className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold text-[var(--brand-red)] hover:bg-red-50 border border-red-200 transition-colors cursor-pointer"
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold text-[var(--brand-red)] hover:bg-[var(--color-bg)] border border-[var(--brand-red)]/30 transition-colors cursor-pointer"
                       title="Reset Semua Filter"
                     >
                       <RotateCcw className="w-3 h-3" />
@@ -356,8 +545,8 @@ export function MapPengunjungUI({
                 {/* Section 1: Kategori Usaha (Multi-select) */}
                 <div className="flex flex-col gap-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[var(--ink-secondary)] uppercase tracking-wider">
-                      Kategori Usaha
+                    <span className="text-xs font-bold text-[var(--ink-secondary)]">
+                      Kategori usaha
                     </span>
                     <span className="text-[11px] text-[var(--ink-muted)]">
                       {selectedCategories.length} dari 5 aktif
@@ -377,7 +566,7 @@ export function MapPengunjungUI({
                             color: isEnabled ? "var(--color-white)" : "var(--ink-primary)",
                             borderColor: isEnabled ? cat.warna : "var(--border-subtle)",
                           }}
-                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer active:scale-95 ${isEnabled ? "shadow-xs font-bold" : "opacity-75 hover:opacity-100"
+                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-opacity cursor-pointer active:scale-95 ${isEnabled ? "shadow-xs font-bold" : "opacity-75 hover:opacity-100"
                             }`}
                         >
                           <span
@@ -399,101 +588,78 @@ export function MapPengunjungUI({
                   </div>
                 </div>
 
-                {/* Section 2: Wilayah Administrasi (Kecamatan & Kelurahan side-by-side) */}
+                {/* Section 2: Wilayah Administrasi (Modern Dropdown Kecamatan & Kelurahan) */}
                 <div className="flex flex-col gap-2">
-                  <span className="text-xs font-bold text-[var(--ink-secondary)] uppercase tracking-wider">
-                    Wilayah Administrasi
+                  <span className="text-xs font-bold text-[var(--ink-secondary)]">
+                    Wilayah administrasi
                   </span>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {/* Dropdown Kecamatan */}
-                    <div className="relative">
-                      <select
-                        value={selectedKecamatan}
-                        onChange={(e) => onSelectKecamatan(e.target.value)}
-                        className={`w-full appearance-none text-xs font-semibold pl-3 pr-8 py-2 rounded-xl border outline-none cursor-pointer focus:ring-2 focus:ring-[var(--focus-ring)] ${selectedKecamatan !== "Semua"
-                          ? "bg-orange-50 text-[var(--brand-orange)] border-orange-300 font-bold"
-                          : "bg-[var(--color-bg)] text-[var(--ink-primary)] border-[var(--border-cream)]"
-                          }`}
-                      >
-                        <option value="Semua" className="bg-white text-[var(--ink-primary)]">Kecamatan: Semua</option>
-                        {DAFTAR_KECAMATAN.map((kec) => (
-                          <option key={kec} value={kec} className="bg-white text-[var(--ink-primary)]">
-                            {kec}
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown className={`w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${selectedKecamatan !== "Semua" ? "text-[var(--brand-orange)]" : "text-[var(--ink-muted)]"}`} />
-                    </div>
+                    <ModernSelect
+                      value={selectedKecamatan}
+                      onChange={onSelectKecamatan}
+                      options={kecamatanSelectOptions}
+                      leadingIcon={<MapPin className="w-3.5 h-3.5" />}
+                      menuTitle="Pilih Kecamatan"
+                      ariaLabel="Filter Kecamatan"
+                      isActive={selectedKecamatan !== "Semua"}
+                      divideFirstOption={true}
+                      minMenuWidth={240}
+                    />
 
-                    {/* Dropdown Kelurahan */}
-                    <div className="relative">
-                      <select
-                        value={selectedKelurahan}
-                        onChange={(e) => onSelectKelurahan(e.target.value)}
-                        disabled={selectedKecamatan === "Semua"}
-                        className={`w-full appearance-none text-xs font-semibold pl-3 pr-8 py-2 rounded-xl border outline-none cursor-pointer focus:ring-2 focus:ring-[var(--focus-ring)] ${selectedKecamatan === "Semua"
-                          ? "bg-gray-100 text-[var(--ink-muted)] border-gray-200 cursor-not-allowed opacity-60"
-                          : selectedKelurahan !== "Semua"
-                            ? "bg-orange-50 text-[var(--brand-orange)] border-orange-300 font-bold"
-                            : "bg-[var(--color-bg)] text-[var(--ink-primary)] border-[var(--border-cream)]"
-                          }`}
-                      >
-                        <option value="Semua" className="bg-white text-[var(--ink-primary)]">
-                          {selectedKecamatan === "Semua" ? "Kelurahan: Pilih Kec." : "Kelurahan: Semua"}
-                        </option>
-                        {kelurahanOptions.map((kel) => (
-                          <option key={kel} value={kel} className="bg-white text-[var(--ink-primary)]">
-                            {kel}
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown className={`w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${selectedKelurahan !== "Semua" ? "text-[var(--brand-orange)]" : "text-[var(--ink-muted)]"}`} />
-                    </div>
+                    <ModernSelect
+                      value={selectedKelurahan}
+                      onChange={onSelectKelurahan}
+                      options={kelurahanSelectOptions}
+                      leadingIcon={<MapPin className="w-3.5 h-3.5" />}
+                      menuTitle={
+                        selectedKecamatan === "Semua"
+                          ? "Pilih Kecamatan dulu"
+                          : `Kelurahan di ${selectedKecamatan}`
+                      }
+                      ariaLabel="Filter Kelurahan"
+                      disabled={selectedKecamatan === "Semua"}
+                      isActive={selectedKelurahan !== "Semua"}
+                      divideFirstOption={true}
+                      minMenuWidth={220}
+                    />
                   </div>
                 </div>
 
-                {/* Section 3: Urutkan Angka & Rating (Bisa salah satu atau keduanya) */}
+                {/* Section 3: Rentang Harga & Rating (Modern Dropdown, bisa salah satu atau keduanya) */}
                 <div className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[var(--ink-secondary)] uppercase tracking-wider">
-                      Urutkan Angka & Rating
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[var(--ink-secondary)]">
+                      Rentang harga & rating
                     </span>
-                    <span className="text-[10px] text-[var(--ink-muted)] font-medium">Bisa salah satu / keduanya</span>
+                    <span className="text-[11px] text-[var(--ink-muted)] font-medium">
+                      Bisa pilih salah satu / keduanya
+                    </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {/* Dropdown Harga */}
-                    <div className="relative">
-                      <select
-                        value={priceSort}
-                        onChange={(e) => onPriceSortChange(e.target.value as PriceSortOrder)}
-                        className={`w-full appearance-none text-xs font-bold pl-3 pr-8 py-2 rounded-xl border outline-none cursor-pointer transition-colors focus:ring-2 focus:ring-[var(--focus-ring)] ${priceSort !== "none"
-                          ? "bg-amber-500 text-white border-amber-600 shadow-xs"
-                          : "bg-[var(--color-bg)] text-[var(--ink-primary)] border-[var(--border-cream)]"
-                          }`}
-                      >
-                        <option value="none" className="bg-white text-[var(--ink-primary)]">Harga: Terkait</option>
-                        <option value="asc" className="bg-white text-[var(--ink-primary)]">Harga: Terendah</option>
-                        <option value="desc" className="bg-white text-[var(--ink-primary)]">Harga: Terbesar</option>
-                      </select>
-                      <ChevronDown className={`w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${priceSort !== "none" ? "text-white" : "text-[var(--ink-muted)]"}`} />
-                    </div>
+                    <ModernSelect
+                      value={priceFilter}
+                      onChange={onPriceFilterChange}
+                      options={pricePopoverOptions}
+                      leadingIcon={<Wallet className="w-3.5 h-3.5" />}
+                      menuTitle="Pilih Rentang Harga"
+                      menuFooterNote="Pengelompokan berdasarkan batas atas harga UMKM."
+                      ariaLabel="Filter Rentang Harga"
+                      isActive={priceFilter !== "all"}
+                      divideFirstOption={true}
+                      minMenuWidth={292}
+                    />
 
-                    {/* Dropdown Rating */}
-                    <div className="relative">
-                      <select
-                        value={ratingSort}
-                        onChange={(e) => onRatingSortChange(e.target.value as RatingSortOrder)}
-                        className={`w-full appearance-none text-xs font-bold pl-3 pr-8 py-2 rounded-xl border outline-none cursor-pointer transition-colors focus:ring-2 focus:ring-[var(--focus-ring)] ${ratingSort !== "none"
-                          ? "bg-[var(--brand-orange)] text-white border-[var(--brand-orange-hover)] shadow-xs"
-                          : "bg-[var(--color-bg)] text-[var(--ink-primary)] border-[var(--border-cream)]"
-                          }`}
-                      >
-                        <option value="none" className="bg-white text-[var(--ink-primary)]">Rating: Terkait</option>
-                        <option value="desc" className="bg-white text-[var(--ink-primary)]">Rating: Terbesar</option>
-                        <option value="asc" className="bg-white text-[var(--ink-primary)]">Rating: Terendah</option>
-                      </select>
-                      <ChevronDown className={`w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${ratingSort !== "none" ? "text-white" : "text-[var(--ink-muted)]"}`} />
-                    </div>
+                    <ModernSelect
+                      value={ratingFilter}
+                      onChange={onRatingFilterChange}
+                      options={ratingPopoverOptions}
+                      leadingIcon={<Star className="w-3.5 h-3.5" />}
+                      menuTitle="Pilih Tingkat Rating"
+                      ariaLabel="Filter Tingkat Rating"
+                      isActive={ratingFilter !== "all"}
+                      divideFirstOption={true}
+                      minMenuWidth={256}
+                    />
                   </div>
                 </div>
 
@@ -505,7 +671,7 @@ export function MapPengunjungUI({
                   <button
                     type="button"
                     onClick={onToggleFilter}
-                    className="px-4 py-1.5 rounded-full bg-[var(--brand-orange)] hover:bg-[var(--brand-orange-hover)] text-white text-xs font-bold shadow-md transition-all cursor-pointer active:scale-95"
+                    className="px-4 py-1.5 rounded-full bg-[var(--brand-orange)] hover:bg-[var(--brand-orange-hover)] text-[var(--ink-on-dark)] text-xs font-bold shadow-md transition-colors cursor-pointer active:scale-95"
                   >
                     Tutup Filter
                   </button>
@@ -517,6 +683,7 @@ export function MapPengunjungUI({
           {/* D. BUTTON RADIUS: TEPAT DI SEBELAH KANAN BUTTON FILTER */}
           <div className="relative shrink-0">
             <button
+              ref={radiusButtonRef}
               type="button"
               onClick={onToggleRadius}
               className={`flex items-center gap-1 sm:gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full text-xs sm:text-sm font-semibold shadow-md border transition-colors whitespace-nowrap active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${isRadiusOpen
@@ -542,14 +709,21 @@ export function MapPengunjungUI({
             {/* Backdrop Mobile untuk Radius */}
             {isRadiusOpen && (
               <div
-                className="fixed inset-0 bg-black/40 z-40 sm:hidden pointer-events-auto animate-in fade-in duration-150"
-                onClick={onToggleRadius}
+                data-rintik-backdrop="radius"
+                className="fixed inset-0 bg-black/40 z-40 sm:hidden pointer-events-auto"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCloseRadius();
+                }}
               />
             )}
 
             {/* RADIUS POPUP / EXPANDED SELECTOR: 0 - 20 KM CUSTOM, NON-RIGID, ODD VALUES INCLUDED */}
             {isRadiusOpen && (
-              <div className="fixed sm:absolute inset-x-3 sm:inset-x-auto bottom-3 sm:bottom-auto sm:top-full sm:left-0 sm:mt-2 bg-[var(--bg-surface-white)] rounded-2xl p-4 shadow-xl border border-[var(--border-subtle)] sm:w-80 md:w-88 max-h-[80vh] overflow-y-auto pointer-events-auto flex flex-col gap-3.5 z-50 animate-in fade-in duration-150">
+              <div
+                ref={radiusModalRef}
+                className="fixed sm:absolute inset-x-3 sm:inset-x-auto bottom-3 sm:bottom-auto sm:top-full sm:left-0 sm:mt-2 bg-[var(--bg-surface-white)] rounded-2xl p-4 shadow-lg border border-[var(--border-subtle)] sm:w-80 md:w-88 max-h-[80vh] overflow-y-auto rintik-scroll pointer-events-auto flex flex-col gap-3.5 z-50 animate-dropdown-in"
+              >
                 {/* Header with live value and per-1km steppers */}
                 <div className="flex items-center justify-between">
                   <div>
@@ -688,13 +862,7 @@ export function MapPengunjungUI({
                     {totalFilteredCount.toLocaleString("id-ID")} UMKM di Kota Bogor
                   </h2>
                   <p className="text-xs sm:text-sm text-[var(--ink-muted)] mt-0.5">
-                    {priceSort !== "none" && ratingSort !== "none"
-                      ? `Diurutkan Rating ${ratingSort === "desc" ? "Terbesar" : "Terendah"} & Harga ${priceSort === "asc" ? "Terendah" : "Terbesar"}`
-                      : priceSort !== "none"
-                        ? `Diurutkan Harga ${priceSort === "asc" ? "Terendah" : "Terbesar"}`
-                        : ratingSort !== "none"
-                          ? `Diurutkan Rating ${ratingSort === "desc" ? "Terbesar" : "Terendah"}`
-                          : "Diurutkan terdekat dari titik referensi Anda"}
+                    {listSubtitle}
                   </p>
                 </div>
                 <button
@@ -707,67 +875,55 @@ export function MapPengunjungUI({
                 </button>
               </div>
 
-              {/* Quick Filter & Sort Toolbar: Angka (Harga) & Rating (Bisa salah satu atau 2-2nya) */}
+              {/* Quick Filter Toolbar: Rentang Harga & Rating (Bisa salah satu atau 2-2nya) */}
               <div className="px-3.5 py-2 bg-[var(--color-bg)] border-b border-[var(--border-cream)] flex items-center justify-between gap-1.5 flex-wrap">
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-[11px] font-bold text-[var(--ink-muted)] uppercase tracking-wider">
-                    Urutkan:
+                  <span className="text-[11px] font-bold text-[var(--ink-muted)]">
+                    Filter:
                   </span>
 
-                  {/* Button Urutkan Angka / Harga */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (priceSort === "none") onPriceSortChange("asc");
-                      else if (priceSort === "asc") onPriceSortChange("desc");
-                      else onPriceSortChange("none");
-                    }}
-                    className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border transition-all cursor-pointer active:scale-95 ${priceSort !== "none"
-                      ? "bg-amber-500 text-white border-amber-600 shadow-xs"
-                      : "bg-[var(--bg-surface-white)] text-[var(--ink-primary)] border-[var(--border-subtle)] hover:border-amber-400"
-                      }`}
-                    title="Klik untuk mengubah urutan harga: Terendah / Terbesar / Terkait"
-                  >
-                    <span>
-                      {priceSort === "none" && "Harga"}
-                      {priceSort === "asc" && "Harga: Terendah"}
-                      {priceSort === "desc" && "Harga: Terbesar"}
-                    </span>
-                  </button>
+                  <ModernSelect
+                    value={priceFilter}
+                    onChange={onPriceFilterChange}
+                    options={priceQuickOptions}
+                    leadingIcon={<Wallet className="w-3.5 h-3.5" />}
+                    menuTitle="Pilih Rentang Harga"
+                    menuFooterNote="Pengelompokan berdasarkan batas atas harga UMKM."
+                    ariaLabel="Filter Cepat Rentang Harga"
+                    isActive={priceFilter !== "all"}
+                    divideFirstOption={true}
+                    size="sm"
+                    rounded="full"
+                    activeTone="solid"
+                    minMenuWidth={292}
+                  />
 
-                  {/* Button Urutkan Rating */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (ratingSort === "none") onRatingSortChange("desc");
-                      else if (ratingSort === "desc") onRatingSortChange("asc");
-                      else onRatingSortChange("none");
-                    }}
-                    className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border transition-all cursor-pointer active:scale-95 ${ratingSort !== "none"
-                      ? "bg-[var(--brand-orange)] text-white border-[var(--brand-orange-hover)] shadow-xs"
-                      : "bg-[var(--bg-surface-white)] text-[var(--ink-primary)] border-[var(--border-subtle)] hover:border-[var(--brand-orange)]"
-                      }`}
-                    title="Klik untuk mengubah urutan rating: Terbesar / Terendah / Terkait"
-                  >
-                    <span>
-                      {ratingSort === "none" && "Rating"}
-                      {ratingSort === "desc" && "Rating: Terbesar"}
-                      {ratingSort === "asc" && "Rating: Terendah"}
-                    </span>
-                  </button>
+                  <ModernSelect
+                    value={ratingFilter}
+                    onChange={onRatingFilterChange}
+                    options={ratingQuickOptions}
+                    leadingIcon={<Star className="w-3.5 h-3.5" />}
+                    menuTitle="Pilih Tingkat Rating"
+                    ariaLabel="Filter Cepat Tingkat Rating"
+                    isActive={ratingFilter !== "all"}
+                    divideFirstOption={true}
+                    size="sm"
+                    rounded="full"
+                    activeTone="solid"
+                    minMenuWidth={256}
+                  />
                 </div>
 
-                {/* Reset Urutan jika salah satu atau 2-2nya aktif */}
-                {(priceSort !== "none" || ratingSort !== "none") && (
+                {(priceFilter !== "all" || ratingFilter !== "all") && (
                   <button
                     type="button"
                     onClick={() => {
-                      onPriceSortChange("none");
-                      onRatingSortChange("none");
+                      onPriceFilterChange("all");
+                      onRatingFilterChange("all");
                     }}
                     className="text-[11px] font-bold text-[var(--brand-red)] hover:underline cursor-pointer"
                   >
-                    Reset Urutan
+                    Reset Filter
                   </button>
                 )}
               </div>
@@ -775,9 +931,17 @@ export function MapPengunjungUI({
               {/* Scrollable UMKM Card List */}
               <div
                 onScroll={handleListScroll}
-                className="flex-1 overflow-y-auto p-3 space-y-2.5"
+                className="flex-1 overflow-y-auto rintik-scroll p-3 space-y-2.5"
               >
-                {umkmList.length === 0 ? (
+                {isLoading ? (
+                  <div className="p-6 text-center text-[var(--ink-muted)] text-sm motion-safe:animate-pulse">
+                    Memuat data UMKM…
+                  </div>
+                ) : loadError ? (
+                  <div className="p-6 text-center text-[var(--brand-red)] text-sm">
+                    Data UMKM gagal dimuat. Periksa koneksi lalu muat ulang halaman.
+                  </div>
+                ) : umkmList.length === 0 ? (
                   <div className="p-6 text-center text-[var(--ink-muted)] text-sm">
                     Tidak ada UMKM yang ditemukan dalam radius atau filter ini.
                   </div>
@@ -810,18 +974,18 @@ export function MapPengunjungUI({
                         </div>
 
                         <p className="text-xs sm:text-sm text-[var(--ink-muted)] line-clamp-1">
-                          {item.deskripsi_produk || "Produk kreatif khas Kota Bogor"}
+                          {item.deskripsi_produk || "Deskripsi tidak tersedia"}
                         </p>
 
                         {/* Indikator Rating & Range Harga */}
                         <div className="flex items-center gap-2 text-xs font-medium pt-0.5">
                           <span className="flex items-center gap-1 font-bold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 shrink-0">
                             <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
-                            <span>{item.rating != null ? item.rating.toFixed(1) : "4.8"}</span>
+                            <span>{item.rating != null ? item.rating.toFixed(1) : "–"}</span>
                           </span>
                           <span className="text-[var(--ink-muted)]">·</span>
                           <span className="font-semibold text-[var(--ink-primary)] truncate">
-                            {item.range_harga || "Rp 15.000 - Rp 50.000"}
+                            {item.range_harga || "Harga tidak tersedia"}
                           </span>
                         </div>
 
@@ -829,7 +993,7 @@ export function MapPengunjungUI({
                           <span className="flex items-center gap-1.5 text-[var(--ink-secondary)] truncate">
                             <MapPin className="w-3.5 h-3.5 text-[var(--brand-red)] shrink-0" />
                             <span className="truncate">
-                              {item.kelurahan || item.kecamatan || "Kota Bogor"}
+                              {item.kelurahan || item.kecamatan || "Wilayah tidak tersedia"}
                             </span>
                           </span>
 
@@ -847,7 +1011,7 @@ export function MapPengunjungUI({
 
               {/* Panel Footer Count */}
               <div className="p-2.5 bg-[var(--color-bg)] border-t border-[var(--border-cream)] text-center text-xs text-[var(--ink-muted)] font-medium">
-                Menampilkan {Math.min(umkmList.length, visibleCount)} dari {TOTAL_UMKM_VALID.toLocaleString("id-ID")} UMKM · Data tervalidasi 23 Sep 2026
+                Menampilkan {Math.min(umkmList.length, visibleCount).toLocaleString("id-ID")} dari {totalFilteredCount.toLocaleString("id-ID")} hasil ({totalDatasetCount.toLocaleString("id-ID")} UMKM) · Data {TANGGAL_VALIDASI_DATASET}
               </div>
             </div>
           )}
@@ -893,72 +1057,18 @@ export function MapPengunjungUI({
                       {selectedUmkm.kategori}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 mt-1.5 text-xs sm:text-sm text-[var(--ink-muted)]">
-                    <span className="font-semibold flex items-center gap-1 text-[var(--ink-primary)]">
-                      <Star className="w-4 h-4 fill-[var(--brand-orange)] text-[var(--brand-orange)]" />
-                      <span>{selectedUmkm.rating || "4.8"}</span>
-                    </span>
-                    <span>·</span>
-                    <span>{selectedUmkm.range_harga || "Rp 15.000 - Rp 100.000"}</span>
-                  </div>
+                  <UmkmRatingHarga umkm={selectedUmkm} />
+                  {selectedUmkm.jarak_meter != null && (
+                    <p className="text-xs sm:text-sm text-[var(--ink-muted)] mt-1">
+                      Jarak dari titik referensi: ±{" "}
+                      {selectedUmkm.jarak_meter >= 1000
+                        ? `${(selectedUmkm.jarak_meter / 1000).toFixed(1)} km`
+                        : `${selectedUmkm.jarak_meter} m`}
+                    </p>
+                  )}
                 </div>
 
-                {/* Structured Attributes */}
-                <div className="space-y-3.5 text-sm">
-                  <div>
-                    <span className="font-bold text-[var(--ink-muted)] text-xs sm:text-sm block">
-                      Deskripsi Produk
-                    </span>
-                    <p className="text-[var(--ink-secondary)] mt-0.5 text-xs sm:text-sm leading-relaxed">
-                      {selectedUmkm.deskripsi_produk ||
-                        "Menghasilkan ragam produk berkualitas khas Kota Bogor dengan proses kreatif dan bahan baku lokal pilihan."}
-                    </p>
-                  </div>
-
-                  <div>
-                    <span className="font-bold text-[var(--ink-muted)] text-xs sm:text-sm block">
-                      Alamat
-                    </span>
-                    <p className="text-[var(--ink-secondary)] mt-0.5 text-xs sm:text-sm">
-                      {selectedUmkm.alamat || "Kota Bogor, Jawa Barat"}
-                    </p>
-                  </div>
-
-                  <div>
-                    <span className="font-bold text-[var(--ink-muted)] text-xs sm:text-sm block">
-                      Kelurahan / Kecamatan
-                    </span>
-                    <p className="text-[var(--ink-secondary)] mt-0.5 font-medium text-xs sm:text-sm">
-                      {selectedUmkm.kelurahan || "-"}, {selectedUmkm.kecamatan || "Kota Bogor"}
-                    </p>
-                  </div>
-
-                  <div>
-                    <span className="font-bold text-[var(--ink-muted)] text-xs sm:text-sm block">
-                      Koordinat
-                    </span>
-                    <p className="font-mono text-[var(--ink-secondary)] mt-0.5 text-xs sm:text-sm">
-                      {selectedUmkm.latitude.toFixed(6)}, {selectedUmkm.longitude.toFixed(6)}
-                    </p>
-                  </div>
-
-                  <div>
-                    <span className="font-bold text-[var(--ink-muted)] text-xs sm:text-sm block">
-                      Sumber Data
-                    </span>
-                    <p className="text-[var(--ink-muted)] text-xs sm:text-sm mt-0.5">
-                      Dinas Koperasi dan UKM Kota Bogor / Validasi Survei Lapangan 23 Sep 2026
-                    </p>
-                  </div>
-                </div>
-
-                {/* Informational Box (Mandatory Attribution per Mockup 3) */}
-                <div className="p-3 rounded-xl bg-[var(--color-bg)] border border-[var(--color-primary)] text-[var(--ink-primary)] text-xs sm:text-sm flex gap-2.5">
-                  <Info className="w-4 h-4 text-[var(--brand-orange)] shrink-0 mt-0.5" />
-                  <span>
-                    Posisi pada peta berada di tingkat kelurahan, bukan titik presisi gerai.
-                  </span>
-                </div>
+                <UmkmDetailFields umkm={selectedUmkm} />
               </div>
 
               {/* Action Buttons */}
@@ -1065,7 +1175,7 @@ export function MapPengunjungUI({
                 {/* Route Result Estimate Card */}
                 {isRoutingLoading ? (
                   <div className="p-4 rounded-xl bg-[var(--color-bg)] border border-[var(--color-primary)] text-center text-sm text-[var(--ink-primary)] motion-safe:animate-pulse">
-                    Menghitung rute navigasi terbaik…
+                    Menghitung rute…
                   </div>
                 ) : routeResult ? (
                   <div className="p-4 rounded-xl bg-[var(--color-bg)] border border-[var(--brand-red)]">
@@ -1157,10 +1267,15 @@ export function MapPengunjungUI({
             {/* Total Count Display */}
             <div>
               <div className="text-3xl font-black text-[var(--brand-red)]">
-                {totalFilteredCount.toLocaleString("id-ID")}
+                {statistik.total.toLocaleString("id-ID")}
               </div>
               <div className="text-xs sm:text-sm font-semibold text-[var(--ink-muted)]">
-                UMKM · {selectedKecamatan !== "Semua" ? selectedKecamatan : "Kota Bogor"}
+                UMKM sesuai filter aktif · dari {totalDatasetCount.toLocaleString("id-ID")} UMKM{" "}
+                {selectedKelurahan !== "Semua"
+                  ? `· Kel. ${selectedKelurahan}`
+                  : selectedKecamatan !== "Semua"
+                  ? `· Kec. ${selectedKecamatan}`
+                  : "· Kota Bogor"}
               </div>
             </div>
 
@@ -1171,8 +1286,8 @@ export function MapPengunjungUI({
               </span>
               <div className="space-y-2.5">
                 {Object.values(KATEGORI_RINTIK).map((cat) => {
-                  const count = categoryCounts[cat.id] || 0;
-                  const pct = totalFilteredCount > 0 ? (count / totalFilteredCount) * 100 : 0;
+                  const count = statistik.perKategori[cat.id] || 0;
+                  const pct = statistik.total > 0 ? (count / statistik.total) * 100 : 0;
                   return (
                     <div key={cat.id}>
                       <div className="flex justify-between text-xs sm:text-sm mb-0.5">
@@ -1201,11 +1316,14 @@ export function MapPengunjungUI({
             {/* Breakdown Per Kecamatan (Semua Kategori Ground Truth) */}
             <div>
               <span className="font-bold text-xs sm:text-sm text-[var(--ink-muted)] block mb-2">
-                Per Kecamatan (Semua Kategori)
+                Per Kecamatan (sesuai filter)
               </span>
               <div className="space-y-2.5">
-                {STATISTIK_KECAMATAN_RINTIK.map((dist) => {
+                {statistik.perKecamatan.map((dist) => {
                   const isCurrentSelected = selectedKecamatan === dist.nama;
+                  const persentase = statistik.total > 0 ? Math.round((dist.jumlah / statistik.total) * 100) : 0;
+                  const warna =
+                    STATISTIK_KECAMATAN_RINTIK.find((k) => k.nama === dist.nama)?.warna || "var(--brand-red)";
                   return (
                     <div
                       key={dist.nama}
@@ -1222,14 +1340,14 @@ export function MapPengunjungUI({
                           {dist.nama}
                         </span>
                         <span className="font-bold text-[var(--ink-primary)]">
-                          {dist.jumlah} ({dist.persentase}%)
+                          {dist.jumlah.toLocaleString("id-ID")} ({persentase}%)
                         </span>
                       </div>
                       <div className="w-full h-2 rounded-full bg-[var(--color-bg)] overflow-hidden">
                         <div
                           style={{
-                            width: `${dist.persentase * 3.8}%`,
-                            backgroundColor: isCurrentSelected ? "var(--brand-red)" : dist.warna,
+                            width: `${persentase}%`,
+                            backgroundColor: isCurrentSelected ? "var(--brand-red)" : warna,
                           }}
                           className="h-full rounded-full transition-opacity duration-300"
                         />
@@ -1270,7 +1388,7 @@ export function MapPengunjungUI({
                   onChange={onToggleShowUmkm}
                   className="rounded accent-[var(--brand-orange)]"
                 />
-                <span className="text-[var(--ink-secondary)] font-medium text-sm">Titik UMKM (1.225)</span>
+                <span className="text-[var(--ink-secondary)] font-medium text-sm">Titik UMKM ({totalDatasetCount.toLocaleString("id-ID")})</span>
               </label>
 
               <label className="flex items-center gap-2.5 cursor-pointer select-none">
@@ -1312,6 +1430,13 @@ export function MapPengunjungUI({
                 />
                 <span className="text-[var(--ink-secondary)] font-medium text-sm">Area Permukiman</span>
               </label>
+
+              <MapLayerBasemapControls
+                showOvertureBuildings={showOvertureBuildings}
+                onToggleOvertureBuildings={onToggleOvertureBuildings}
+                basemapStyle={basemapStyle}
+                onChangeBasemapStyle={onChangeBasemapStyle}
+              />
             </div>
 
             <div className="pt-1.5 text-xs text-[var(--ink-muted)] border-t border-[var(--border-subtle)]">

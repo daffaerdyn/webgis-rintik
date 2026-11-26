@@ -66,7 +66,7 @@ export async function GET(request: NextRequest) {
         }
 
         // 4. Validasi format ID UMKM
-        if (!/^UMKM[0-9]+$/.test(idUmkm)) {
+        if (!/^UMKM(-BGR-)?[0-9]+$/.test(idUmkm)) {
             return NextResponse.json(
                 {
                     success: false,

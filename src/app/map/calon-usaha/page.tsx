@@ -4,7 +4,7 @@ import CalonUsahaClient from "./CalonUsahaClient";
 export const metadata: Metadata = {
   title: "Peta Analisis Lokasi Calon Usaha | RINTIK WebGIS Kota Bogor",
   description:
-    "Lakukan riset geospasial kelayakan lokasi usaha UMKM Kota Bogor secara praktis dalam 3 langkah terarah dengan analisis buffer dan kompetitor sejenis.",
+    "Riset kondisi spasial calon lokasi usaha UMKM Kota Bogor dalam 3 langkah terarah: buffer, UMKM sejenis, dan jarak ke jalan serta sekolah. Hasil berupa informasi pendukung.",
 };
 
 export default function CalonUsahaPage() {

@@ -9,6 +9,8 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { ScrollSmoother } from "gsap/ScrollSmoother";
 import { useGSAP } from "@gsap/react";
+import { useSafeReducedMotion } from "./useSafeReducedMotion";
+import { useLandingScrollVersion } from "./LandingSmoothScroll";
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(ScrollTrigger, ScrollSmoother, useGSAP);
@@ -68,6 +70,8 @@ interface HeroSectionProps {
 }
 
 export function HeroSection({}: HeroSectionProps = {}) {
+  const prefersReducedMotion = useSafeReducedMotion();
+  const scrollVersion = useLandingScrollVersion();
   const [currentIndex, setCurrentIndex] = useState(0);
   const heroRef = useRef<HTMLElement>(null);
   const bgParallaxRef = useRef<HTMLDivElement>(null);
@@ -84,6 +88,10 @@ export function HeroSection({}: HeroSectionProps = {}) {
   // Multi-layer Hero scroll parallax (background trails down, foreground glides cleanly)
   useGSAP(
     () => {
+      const isTouchPrimary =
+        ScrollTrigger.isTouch === 1 ||
+        window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+      if (!scrollVersion || (!isTouchPrimary && !ScrollSmoother.get())) return;
       if (!heroRef.current) return;
 
       if (bgParallaxRef.current) {
@@ -123,7 +131,7 @@ export function HeroSection({}: HeroSectionProps = {}) {
         );
       }
     },
-    { scope: heroRef }
+    { scope: heroRef, dependencies: [scrollVersion], revertOnUpdate: true }
   );
 
   const handleScrollDown = (e: React.MouseEvent<HTMLAnchorElement>) => {
@@ -141,7 +149,7 @@ export function HeroSection({}: HeroSectionProps = {}) {
     <section
       ref={heroRef}
       id="beranda"
-      className="relative z-30 min-h-dvh w-full flex flex-col justify-between px-5 sm:px-8 md:px-12 lg:px-24 py-4 md:py-6 overflow-hidden bg-black text-left"
+      className="relative z-30 min-h-svh w-full flex flex-col justify-between px-5 sm:px-8 md:px-12 lg:px-24 py-4 md:py-6 overflow-hidden bg-black text-left"
     >
       {/* Background Carousel with Smooth Fade, Parallax Bleed & Real Bogor UMKM Photography */}
       <div className="absolute inset-0 z-0 pointer-events-none overflow-hidden">
@@ -258,14 +266,22 @@ export function HeroSection({}: HeroSectionProps = {}) {
           href="#tentang"
           onClick={handleScrollDown}
           aria-label="Scroll menuju bagian Tentang Kami"
-          animate={{
-            y: [0, 6, 0],
-          }}
-          transition={{
-            duration: 1.8,
-            repeat: Infinity,
-            ease: "easeInOut",
-          }}
+          animate={
+            prefersReducedMotion
+              ? { y: 0 }
+              : {
+                  y: [0, 6, 0],
+                }
+          }
+          transition={
+            prefersReducedMotion
+              ? { duration: 0 }
+              : {
+                  duration: 1.8,
+                  repeat: Infinity,
+                  ease: "easeInOut",
+                }
+          }
           className="inline-flex flex-col items-center gap-1 text-white/90 hover:text-white transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-primary drop-shadow cursor-pointer select-none min-h-[44px] min-w-[44px] justify-center"
         >
           <span className="text-[11px] sm:text-xs font-medium tracking-wide">

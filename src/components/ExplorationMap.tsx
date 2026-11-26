@@ -13,6 +13,7 @@ import {
     useMapEvents,
 } from "react-leaflet";
 import L from "leaflet";
+import "leaflet/dist/leaflet.css";
 import type { GeoJsonObject } from "geojson";
 import { KATEGORI_WARNA } from "@/lib/constants";
 export { KATEGORI_WARNA };
