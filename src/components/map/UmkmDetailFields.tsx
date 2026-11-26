@@ -3,7 +3,7 @@
 import React from "react";
 import { Info, Star } from "lucide-react";
 import type { UmkmItem } from "./MapPengunjungUI";
-import { DATA_TIDAK_TERSEDIA, formatSumber, isKoordinatKelurahan } from "@/lib/umkmData";
+import { DATA_TIDAK_TERSEDIA, formatSumber, isKoordinatKelurahan, isKoordinatRuasJalan } from "@/lib/umkmData";
 
 /**
  * Atribut detail UMKM (PRD FR-06). Atribut kosong ditampilkan jujur sebagai
@@ -42,6 +42,7 @@ export function UmkmRatingHarga({ umkm }: { umkm: UmkmItem }) {
 
 export default function UmkmDetailFields({ umkm }: { umkm: UmkmItem }) {
   const wilayah = [umkm.kelurahan, umkm.kecamatan].filter(Boolean).join(", ");
+  const ruasJalanLevel = isKoordinatRuasJalan(umkm.source);
   const kelurahanLevel = isKoordinatKelurahan(umkm.source);
 
   return (
@@ -61,9 +62,11 @@ export default function UmkmDetailFields({ umkm }: { umkm: UmkmItem }) {
       <div className="p-3 rounded-xl bg-[var(--color-bg)] border border-[var(--color-primary)] text-[var(--ink-primary)] text-xs sm:text-sm flex gap-2.5">
         <Info className="w-4 h-4 text-[var(--brand-orange)] shrink-0 mt-0.5" />
         <span>
-          {kelurahanLevel
-            ? "Koordinat UMKM ini diperbaiki ke tingkat kelurahan, bukan titik presisi gerai. Jarak bersifat perkiraan."
-            : "Koordinat mengikuti sumber data di atas."}
+          {ruasJalanLevel
+            ? "Koordinat UMKM ini diperbaiki ke ruas jalan sesuai alamat, bukan titik presisi gerai. Jarak bersifat perkiraan."
+            : kelurahanLevel
+              ? "Koordinat UMKM ini diperbaiki ke tingkat kelurahan, bukan titik presisi gerai. Jarak bersifat perkiraan."
+              : "Koordinat mengikuti sumber data di atas."}
         </span>
       </div>
     </>

@@ -230,12 +230,72 @@ export function createRoutePolyline(
   });
 }
 
+export interface GoogleMapsDirectionsParams {
+  origin?: { lat: number; lng: number } | null;
+  destLat: number;
+  destLng: number;
+  mode: TransportMode;
+  namaUmkm?: string | null;
+  alamat?: string | null;
+  kelurahan?: string | null;
+  kecamatan?: string | null;
+  /** True bila koordinat UMKM masih tingkat kelurahan, sehingga Google Maps diarahkan ke nama & alamat gerai. */
+  useAddressQuery?: boolean;
+}
+
+/**
+ * Menyusun URL Google Maps Directions. Untuk titik tingkat kelurahan, gunakan pencarian
+ * nama + alamat gerai agar tidak mengarahkan pengunjung ke titik tengah kelurahan.
+ */
+export function buildGoogleMapsDirectionsUrl({
+  origin,
+  destLat,
+  destLng,
+  mode,
+  namaUmkm,
+  alamat,
+  kelurahan,
+  kecamatan,
+  useAddressQuery = false,
+}: GoogleMapsDirectionsParams): string {
+  const url = new URL("https://www.google.com/maps/dir/");
+  url.searchParams.set("api", "1");
+
+  if (origin && Number.isFinite(origin.lat) && Number.isFinite(origin.lng)) {
+    url.searchParams.set("origin", `${origin.lat},${origin.lng}`);
+  }
+
+  let destination = `${destLat},${destLng}`;
+  if (useAddressQuery && namaUmkm) {
+    const parts = [namaUmkm.trim()];
+    const cleanAlamat = alamat?.trim() || "";
+    if (cleanAlamat) {
+      parts.push(cleanAlamat);
+    } else if (kelurahan?.trim()) {
+      parts.push(`Kel. ${kelurahan.trim()}`);
+    }
+    const cleanKec = kecamatan?.trim() || "";
+    if (cleanKec && !cleanAlamat.toLowerCase().includes(cleanKec.toLowerCase())) {
+      parts.push(cleanKec);
+    }
+    if (!cleanAlamat.toLowerCase().includes("bogor")) {
+      parts.push("Kota Bogor");
+    }
+    destination = parts.join(", ");
+  }
+
+  url.searchParams.set("destination", destination);
+  url.searchParams.set("travelmode", mode === "jalan_kaki" ? "walking" : "driving");
+  return url.toString();
+}
+
 export const MapRoutingService = {
   getMultiModalRoute,
   calculateHaversineDistanceKm,
   hitungDurasiMenit,
   buatGarisLurusFallback,
   createRoutePolyline,
+  buildGoogleMapsDirectionsUrl,
 };
 
 export default MapRoutingService;

@@ -23,10 +23,13 @@ import MapPengunjungUI, {
   type VisitorSidebarState,
 } from "./MapPengunjungUI";
 import {
+  compareUmkmItems,
   matchesPriceFilter,
   matchesRatingFilter,
   type PriceFilterValue,
   type RatingFilterValue,
+  type PriceSortOrder,
+  type RatingSortOrder,
 } from "@/lib/umkmFilters";
 import {
   DAFTAR_KECAMATAN,
@@ -53,10 +56,15 @@ export function MapPengunjung() {
   const [selectedKecamatan, setSelectedKecamatan] = useState<string>("Semua");
   const [selectedKelurahan, setSelectedKelurahan] = useState<string>("Semua");
   const [radiusMeters, setRadiusMeters] = useState<number>(20000);
+  const [isRadiusEnabled, setIsRadiusEnabled] = useState<boolean>(true);
 
   // Filter rentang Harga & Rating (Bisa salah satu atau keduanya)
   const [priceFilter, setPriceFilter] = useState<PriceFilterValue>("all");
   const [ratingFilter, setRatingFilter] = useState<RatingFilterValue>("all");
+
+  // Urutan daftar UMKM di panel kiri (Normal jarak terdekat, atau urut Harga / Rating)
+  const [priceSort, setPriceSort] = useState<PriceSortOrder>("none");
+  const [ratingSort, setRatingSort] = useState<RatingSortOrder>("none");
 
   // Koordinat lokasi pengguna / referensi asal
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number }>({
@@ -192,8 +200,8 @@ export function MapPengunjung() {
       );
       const distMeters = Math.round(distKm * 1000);
 
-      // 5. Filter Radius Jangkauan
-      if (distMeters > radiusMeters) {
+      // 5. Filter Radius Jangkauan (bila fitur radius sedang aktif)
+      if (isRadiusEnabled && distMeters > radiusMeters) {
         return;
       }
 
@@ -229,8 +237,8 @@ export function MapPengunjung() {
       });
     });
 
-    // 6. Urutkan terdekat dari titik referensi pengguna
-    filtered.sort((a, b) => (a.jarak_meter || 0) - (b.jarak_meter || 0));
+    // 6. Urutkan berdasarkan Rating/Harga bila aktif, fallback ke jarak terdekat
+    filtered.sort((a, b) => compareUmkmItems(a, b, priceSort, ratingSort));
 
     // Statistik persebaran dihitung dari data hasil filter yang sama dengan peta & daftar
     // (PRD BR-18, BR-19, 12.4).
@@ -263,9 +271,12 @@ export function MapPengunjung() {
     selectedKecamatan,
     selectedKelurahan,
     radiusMeters,
+    isRadiusEnabled,
     userCoords,
     priceFilter,
     ratingFilter,
+    priceSort,
+    ratingSort,
   ]);
 
   // Status sidebar efektif: otomatis beralih ke EMPTY jika pencarian tidak menemukan hasil
@@ -275,6 +286,57 @@ export function MapPengunjung() {
     }
     return sidebarState;
   }, [sidebarState, isLoading, filteredUmkm.length, searchKeyword]);
+
+  const isLeftPanelOpenRef = useRef(isLeftPanelOpen);
+  const isStatisticsOpenRef = useRef(isStatisticsOpen);
+
+  useEffect(() => {
+    isLeftPanelOpenRef.current = isLeftPanelOpen;
+    isStatisticsOpenRef.current = isStatisticsOpen;
+  }, [isLeftPanelOpen, isStatisticsOpen]);
+
+  // Sesuaikan framing rute agar tidak tertutup panel kiri (desktop) atau bottom sheet (mobile)
+  const fitRouteBounds = useCallback((coordinates: [number, number][]) => {
+    if (!mapRef.current || coordinates.length === 0) return;
+
+    const bounds = new maplibregl.LngLatBounds();
+    for (const [lat, lng] of coordinates) {
+      bounds.extend([lng, lat]);
+    }
+
+    const isMobile = typeof window !== "undefined" && window.innerWidth < 640;
+    const viewportW = typeof window !== "undefined" ? window.innerWidth : 1280;
+    const viewportH = typeof window !== "undefined" ? window.innerHeight : 720;
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const padding = isMobile
+      ? {
+          top: 108,
+          bottom: isLeftPanelOpenRef.current ? Math.round(viewportH * 0.48) : 72,
+          left: 44,
+          right: 44,
+        }
+      : {
+          top: 88,
+          bottom: 64,
+          left: isLeftPanelOpenRef.current ? Math.min(440, Math.round(viewportW * 0.45)) : 64,
+          right: isStatisticsOpenRef.current ? Math.min(392, Math.round(viewportW * 0.36)) : 64,
+        };
+
+    mapRef.current.fitBounds(bounds, {
+      padding,
+      maxZoom: 16.5,
+      duration: reducedMotion ? 0 : 550,
+    });
+  }, []);
+
+  // Tampilkan kursor crosshair saat mode pilih titik awal rute aktif
+  useEffect(() => {
+    if (!mapRef.current) return;
+    mapRef.current.getCanvas().style.cursor = isSettingOrigin ? "crosshair" : "";
+  }, [isSettingOrigin]);
 
   // 4. Kalkulasi Rute OSRM Otomatis saat masuk ke State ROUTE atau moda berubah
   useEffect(() => {
@@ -286,6 +348,7 @@ export function MapPengunjung() {
     async function calculateRoute() {
       if (!selectedUmkm) return;
       setIsRoutingLoading(true);
+      setRouteResult(null);
 
       const res = await MapRoutingService.getMultiModalRoute({
         startLat: userCoords.lat,
@@ -299,14 +362,8 @@ export function MapPengunjung() {
       if (isMounted) {
         setRouteResult(res);
         setIsRoutingLoading(false);
-
-        // Sesuaikan zoom dan batas peta dengan rute
-        if (mapRef.current && res.coordinates.length > 0) {
-          const bounds = new maplibregl.LngLatBounds();
-          for (const [lat, lng] of res.coordinates) {
-            bounds.extend([lng, lat]);
-          }
-          mapRef.current.fitBounds(bounds, { padding: 60, maxZoom: 15.5, duration: 600 });
+        if (res.coordinates.length > 0) {
+          fitRouteBounds(res.coordinates);
         }
       }
     }
@@ -315,7 +372,21 @@ export function MapPengunjung() {
     return () => {
       isMounted = false;
     };
-  }, [sidebarState, selectedUmkm, userCoords, routeMode]);
+  }, [sidebarState, selectedUmkm, userCoords, routeMode, fitRouteBounds]);
+
+  const handleFocusRoute = useCallback(() => {
+    if (routeResult && routeResult.coordinates.length > 0) {
+      fitRouteBounds(routeResult.coordinates);
+    }
+  }, [routeResult, fitRouteBounds]);
+
+  const handleSetSidebarState = useCallback((nextState: VisitorSidebarState) => {
+    if (nextState !== "ROUTE") {
+      setIsSettingOrigin(false);
+      setRouteResult(null);
+    }
+    setSidebarState(nextState);
+  }, []);
 
   // Handler Klik pada Peta
   const handleMapClick = useCallback(
@@ -331,6 +402,8 @@ export function MapPengunjung() {
   // Handler Pilih UMKM
   const handleSelectUmkm = useCallback((umkm: UmkmItem) => {
     setSelectedUmkm(umkm);
+    setIsSettingOrigin(false);
+    setRouteResult(null);
     setSidebarState("DETAIL");
     setIsLeftPanelOpen(true);
 
@@ -385,8 +458,13 @@ export function MapPengunjung() {
     setSelectedKecamatan("Semua");
     setSelectedKelurahan("Semua");
     setRadiusMeters(20000);
+    setIsRadiusEnabled(true);
     setPriceFilter("all");
     setRatingFilter("all");
+    setPriceSort("none");
+    setRatingSort("none");
+    setIsSettingOrigin(false);
+    setRouteResult(null);
     setSidebarState("LIST");
   }, []);
 
@@ -394,7 +472,8 @@ export function MapPengunjung() {
   // bukan tertahan di detail UMKM yang mungkin sudah tidak cocok dengan kata kunci.
   const handleSearchChange = useCallback((value: string) => {
     setSearchKeyword(value);
-    setSidebarState((prev) => (prev === "DETAIL" || prev === "EMPTY" ? "LIST" : prev));
+    setIsSettingOrigin(false);
+    setSidebarState((prev) => (prev === "DETAIL" || prev === "EMPTY" || prev === "ROUTE" ? "LIST" : prev));
     setIsLeftPanelOpen(true);
   }, []);
 
@@ -406,12 +485,25 @@ export function MapPengunjung() {
 
   const handleCloseFilter = useCallback(() => setIsFilterOpen(false), []);
   const handleCloseRadius = useCallback(() => setIsRadiusOpen(false), []);
+  const handleRadiusChange = useCallback((nextRadius: number) => {
+    setRadiusMeters(nextRadius);
+    setIsRadiusEnabled(true);
+  }, []);
+  const handleToggleRadiusEnabled = useCallback(() => {
+    setIsRadiusEnabled((prev) => !prev);
+  }, []);
 
   // Markers yang dirender pada canvas peta (seluruh titik UMKM tanpa dipotong slice)
+  // Pastikan pin tujuan tetap tampil saat mode rute aktif meskipun berada di luar radius baru.
   const renderedMarkers = useMemo(() => {
+    if (sidebarState === "ROUTE" && selectedUmkm) {
+      if (!showUmkm) return [selectedUmkm];
+      const hasSelected = filteredUmkm.some((u) => u.id_umkm === selectedUmkm.id_umkm);
+      return hasSelected ? filteredUmkm : [...filteredUmkm, selectedUmkm];
+    }
     if (!showUmkm) return [];
     return filteredUmkm;
-  }, [filteredUmkm, showUmkm]);
+  }, [filteredUmkm, showUmkm, sidebarState, selectedUmkm]);
 
   return (
     <div className="relative w-full h-[100dvh] overflow-hidden bg-[var(--color-bg)]">
@@ -436,12 +528,12 @@ export function MapPengunjung() {
           selectedKelurahan={selectedKelurahan}
           fitOnSelect={true}
           bufferCenter={userCoords}
-          bufferRadiusMeters={radiusMeters}
-          onlyShowSekolahInBuffer={true}
+          bufferRadiusMeters={isRadiusEnabled ? radiusMeters : null}
+          onlyShowSekolahInBuffer={isRadiusEnabled}
         />
 
         {/* Lingkaran Buffer Jangkauan Pengunjung */}
-        {radiusMeters > 0 && (
+        {isRadiusEnabled && radiusMeters > 0 && (
           <MapLibreCircle
             id="visitor-radius"
             center={[userCoords.lat, userCoords.lng]}
@@ -486,7 +578,9 @@ export function MapPengunjung() {
         selectedKelurahan={selectedKelurahan}
         onSelectKelurahan={setSelectedKelurahan}
         radiusMeters={radiusMeters}
-        onRadiusChange={setRadiusMeters}
+        onRadiusChange={handleRadiusChange}
+        isRadiusEnabled={isRadiusEnabled}
+        onToggleRadiusEnabled={handleToggleRadiusEnabled}
         categoryCounts={categoryCounts}
         onClearFilters={handleClearFilters}
         priceFilter={priceFilter}
@@ -495,6 +589,10 @@ export function MapPengunjung() {
         onRatingFilterChange={setRatingFilter}
         priceFilterCounts={priceFilterCounts}
         ratingFilterCounts={ratingFilterCounts}
+        priceSort={priceSort}
+        onPriceSortChange={setPriceSort}
+        ratingSort={ratingSort}
+        onRatingSortChange={setRatingSort}
         isLeftPanelOpen={isLeftPanelOpen}
         onToggleLeftPanel={() => {
           setIsLeftPanelOpen((prev) => {
@@ -536,7 +634,7 @@ export function MapPengunjung() {
         isLayersOpen={isLayersOpen}
         onToggleLayers={() => setIsLayersOpen((prev) => !prev)}
         sidebarState={effectiveSidebarState}
-        onSetSidebarState={setSidebarState}
+        onSetSidebarState={handleSetSidebarState}
         umkmList={filteredUmkm}
         totalFilteredCount={filteredUmkm.length}
         totalDatasetCount={allUmkm.length}
@@ -545,12 +643,14 @@ export function MapPengunjung() {
         loadError={loadError}
         selectedUmkm={selectedUmkm}
         onSelectUmkm={handleSelectUmkm}
+        userCoords={userCoords}
         routeResult={routeResult}
         routeMode={routeMode}
         onSelectRouteMode={setRouteMode}
         isRoutingLoading={isRoutingLoading}
         isSettingOrigin={isSettingOrigin}
         onToggleSetOrigin={() => setIsSettingOrigin((prev) => !prev)}
+        onFocusRoute={handleFocusRoute}
         showUmkm={showUmkm}
         onToggleShowUmkm={() => setShowUmkm((prev) => !prev)}
         showWilayah={showWilayah}

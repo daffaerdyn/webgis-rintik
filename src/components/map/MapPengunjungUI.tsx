@@ -23,8 +23,17 @@ import {
   RotateCcw,
   Star,
   Wallet,
+  ArrowUp,
+  ArrowDown,
+  ExternalLink,
+  LocateFixed,
+  Info,
 } from "lucide-react";
-import type { TransportMode, RouteResult } from "./MapRoutingService";
+import {
+  buildGoogleMapsDirectionsUrl,
+  type TransportMode,
+  type RouteResult,
+} from "./MapRoutingService";
 import type { OpenFreeMapStyleType } from "./MapLibreCore";
 import MapLayerBasemapControls from "./MapLayerBasemapControls";
 import ModernSelect, { type ModernSelectOption } from "./ModernSelect";
@@ -43,8 +52,11 @@ import {
   parsePriceRange,
   type PriceFilterValue,
   type RatingFilterValue,
+  type PriceSortOrder,
+  type RatingSortOrder,
 } from "@/lib/umkmFilters";
 import UmkmDetailFields, { UmkmRatingHarga } from "./UmkmDetailFields";
+import { isKoordinatKelurahan } from "@/lib/umkmData";
 
 export interface UmkmItem {
   id_umkm: string;
@@ -64,7 +76,13 @@ export interface UmkmItem {
   foto_url?: string;
 }
 
-export { parsePriceRange, type PriceFilterValue, type RatingFilterValue };
+export {
+  parsePriceRange,
+  type PriceFilterValue,
+  type RatingFilterValue,
+  type PriceSortOrder,
+  type RatingSortOrder,
+};
 
 export type VisitorSidebarState = "LIST" | "DETAIL" | "ROUTE" | "EMPTY";
 
@@ -87,6 +105,8 @@ export interface MapPengunjungUIProps {
   onSelectKelurahan: (kel: string) => void;
   radiusMeters: number;
   onRadiusChange: (radius: number) => void;
+  isRadiusEnabled: boolean;
+  onToggleRadiusEnabled: () => void;
   categoryCounts: Record<string, number>;
   onClearFilters: () => void;
 
@@ -97,6 +117,12 @@ export interface MapPengunjungUIProps {
   onRatingFilterChange: (value: RatingFilterValue) => void;
   priceFilterCounts: Record<PriceFilterValue, number>;
   ratingFilterCounts: Record<RatingFilterValue, number>;
+
+  // Pengurutan Daftar UMKM di Sidebar (Normal jarak / Harga / Rating)
+  priceSort: PriceSortOrder;
+  onPriceSortChange: (order: PriceSortOrder) => void;
+  ratingSort: RatingSortOrder;
+  onRatingSortChange: (order: RatingSortOrder) => void;
 
   // Toggleable Panels State (Google Maps Style)
   isLeftPanelOpen: boolean;
@@ -128,12 +154,14 @@ export interface MapPengunjungUIProps {
   onSelectUmkm: (umkm: UmkmItem) => void;
 
   // Rute Navigasi
+  userCoords?: { lat: number; lng: number };
   routeResult: RouteResult | null;
   routeMode: TransportMode;
   onSelectRouteMode: (mode: TransportMode) => void;
   isRoutingLoading: boolean;
   isSettingOrigin: boolean;
   onToggleSetOrigin: () => void;
+  onFocusRoute?: () => void;
 
   // Layers Control
   showUmkm: boolean;
@@ -169,6 +197,8 @@ export function MapPengunjungUI({
   onSelectKelurahan,
   radiusMeters,
   onRadiusChange,
+  isRadiusEnabled,
+  onToggleRadiusEnabled,
   categoryCounts,
   onClearFilters,
   priceFilter,
@@ -177,6 +207,10 @@ export function MapPengunjungUI({
   onRatingFilterChange,
   priceFilterCounts,
   ratingFilterCounts,
+  priceSort,
+  onPriceSortChange,
+  ratingSort,
+  onRatingSortChange,
   isLeftPanelOpen,
   onToggleLeftPanel,
   isFilterOpen,
@@ -199,12 +233,14 @@ export function MapPengunjungUI({
   loadError,
   selectedUmkm,
   onSelectUmkm,
+  userCoords,
   routeResult,
   routeMode,
   onSelectRouteMode,
   isRoutingLoading,
   isSettingOrigin,
   onToggleSetOrigin,
+  onFocusRoute,
   showUmkm,
   onToggleShowUmkm,
   showWilayah,
@@ -341,20 +377,6 @@ export function MapPengunjungUI({
     [priceFilterCounts]
   );
 
-  const priceQuickOptions = useMemo<ModernSelectOption<PriceFilterValue>[]>(
-    () =>
-      PRICE_FILTER_OPTIONS.map((opt) => ({
-        value: opt.value,
-        triggerLabel: opt.shortLabel,
-        label: opt.label,
-        inlineMeta: opt.badge,
-        description: opt.description,
-        count: priceFilterCounts[opt.value],
-        icon: <Wallet className="w-3.5 h-3.5" />,
-      })),
-    [priceFilterCounts]
-  );
-
   const ratingPopoverOptions = useMemo<ModernSelectOption<RatingFilterValue>[]>(
     () =>
       RATING_FILTER_OPTIONS.map((opt) => ({
@@ -369,29 +391,31 @@ export function MapPengunjungUI({
     [ratingFilterCounts]
   );
 
-  const ratingQuickOptions = useMemo<ModernSelectOption<RatingFilterValue>[]>(
-    () =>
-      RATING_FILTER_OPTIONS.map((opt) => ({
-        value: opt.value,
-        triggerLabel: opt.shortLabel,
-        label: opt.label,
-        inlineMeta: opt.badge,
-        description: opt.description,
-        count: ratingFilterCounts[opt.value],
-        icon: <Star className="w-3.5 h-3.5" />,
-      })),
-    [ratingFilterCounts]
-  );
-
   const listSubtitle = useMemo(() => {
-    const activeParts: string[] = [];
-    if (priceFilter !== "all") activeParts.push(`Harga ${getPriceFilterLabel(priceFilter)}`);
-    if (ratingFilter !== "all") activeParts.push(`Rating ${getRatingFilterLabel(ratingFilter)}`);
-    if (activeParts.length === 0) {
-      return "Diurutkan terdekat dari titik referensi Anda";
+    let sortText = "Diurutkan terdekat dari titik referensi Anda";
+    if (ratingSort !== "none" && priceSort !== "none") {
+      const ratingDir = ratingSort === "desc" ? "terbesar ke kecil" : "kecil ke besar";
+      const priceDir = priceSort === "asc" ? "terendah ke tinggi" : "tertinggi ke rendah";
+      sortText = `Diurutkan rating ${ratingDir} dan harga ${priceDir}`;
+    } else if (ratingSort !== "none") {
+      sortText =
+        ratingSort === "desc"
+          ? "Diurutkan rating dari terbesar ke kecil"
+          : "Diurutkan rating dari kecil ke besar";
+    } else if (priceSort !== "none") {
+      sortText =
+        priceSort === "asc"
+          ? "Diurutkan harga dari terendah ke tertinggi"
+          : "Diurutkan harga dari tertinggi ke terendah";
     }
-    return `Terdekat dengan filter ${activeParts.join(" dan ")}`;
-  }, [priceFilter, ratingFilter]);
+
+    const activeFilters: string[] = [];
+    if (priceFilter !== "all") activeFilters.push(`Harga ${getPriceFilterLabel(priceFilter)}`);
+    if (ratingFilter !== "all") activeFilters.push(`Rating ${getRatingFilterLabel(ratingFilter)}`);
+
+    if (activeFilters.length === 0) return sortText;
+    return `${sortText} (filter ${activeFilters.join(" dan ")})`;
+  }, [priceSort, ratingSort, priceFilter, ratingFilter]);
 
   // Batasi jumlah kartu yang dirender di DOM awal (50 item) + infinite scroll otomatis agar ringan
   const [visibleCount, setVisibleCount] = useState<number>(50);
@@ -419,6 +443,26 @@ export function MapPengunjungUI({
 
   return (
     <div className="absolute inset-0 pointer-events-none z-10 overflow-hidden font-[var(--font-sans)]">
+      {/* BANNER MODE GANTI TITIK AWAL RUTE */}
+      {isSettingOrigin && (
+        <div className="absolute top-28 lg:top-20 left-1/2 -translate-x-1/2 pointer-events-auto z-40 max-w-[calc(100vw-24px)]">
+          <div
+            role="status"
+            className="bg-[var(--brand-red)] text-[var(--ink-on-dark)] px-4 py-2 rounded-full shadow-lg flex items-center gap-2.5 text-xs sm:text-sm font-bold animate-in fade-in slide-in-from-top-2 duration-150 motion-reduce:animate-none"
+          >
+            <Crosshair className="w-4 h-4 shrink-0" />
+            <span>Klik titik mana saja di peta untuk menentukan titik awal rute</span>
+            <button
+              type="button"
+              onClick={onToggleSetOrigin}
+              className="px-2 py-0.5 rounded-full bg-[var(--bg-surface-white)] text-[var(--brand-red)] text-xs font-bold hover:bg-[var(--color-bg)] transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] shrink-0"
+            >
+              Batal
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 1. TOP-LEFT CONTROLS: STANDALONE BACK/MAP BUTTON + SEARCH PILL + FILTER BUTTON + RADIUS BUTTON */}
       <div className={`absolute top-2 sm:top-4 left-2 sm:left-4 right-2 sm:right-auto pointer-events-auto flex flex-col lg:flex-row lg:items-center gap-1.5 sm:gap-2 max-w-[calc(100vw-16px)] sm:max-w-[calc(100vw-32px)] ${
         (isFilterOpen || isRadiusOpen) ? "z-50" : "z-30"
@@ -686,19 +730,30 @@ export function MapPengunjungUI({
               ref={radiusButtonRef}
               type="button"
               onClick={onToggleRadius}
+              aria-label={
+                isRadiusEnabled
+                  ? `Pengaturan radius (${radiusMeters >= 1000 ? `${(radiusMeters / 1000).toLocaleString("id-ID", { maximumFractionDigits: 1 })} KM` : `${radiusMeters} m`})`
+                  : "Pengaturan radius (Nonaktif)"
+              }
               className={`flex items-center gap-1 sm:gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full text-xs sm:text-sm font-semibold shadow-md border transition-colors whitespace-nowrap active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${isRadiusOpen
                 ? "bg-[var(--bg-surface-white)] text-[var(--brand-orange)] border-[var(--brand-orange)] ring-2 ring-[var(--brand-orange)]/20"
                 : "bg-[var(--bg-surface-white)] text-[var(--ink-primary)] border-[var(--border-subtle)] hover:bg-[var(--color-bg)]"
                 }`}
             >
               <span>Radius:</span>
-              <span className="font-bold text-[var(--brand-red)]">
-                {radiusMeters <= 0
-                  ? "0 KM"
-                  : radiusMeters >= 1000
-                    ? `${(radiusMeters / 1000).toLocaleString("id-ID", { maximumFractionDigits: 1 })} KM`
-                    : `${radiusMeters} m`}
-              </span>
+              {isRadiusEnabled ? (
+                <span className="font-bold text-[var(--brand-red)]">
+                  {radiusMeters <= 0
+                    ? "0 KM"
+                    : radiusMeters >= 1000
+                      ? `${(radiusMeters / 1000).toLocaleString("id-ID", { maximumFractionDigits: 1 })} KM`
+                      : `${radiusMeters} m`}
+                </span>
+              ) : (
+                <span className="font-semibold text-[var(--ink-muted)]">
+                  Nonaktif
+                </span>
+              )}
               {isRadiusOpen ? (
                 <ChevronUp className="w-4 h-4 text-[var(--ink-muted)]" />
               ) : (
@@ -724,105 +779,133 @@ export function MapPengunjungUI({
                 ref={radiusModalRef}
                 className="fixed sm:absolute inset-x-3 sm:inset-x-auto bottom-3 sm:bottom-auto sm:top-full sm:left-0 sm:mt-2 bg-[var(--bg-surface-white)] rounded-2xl p-4 shadow-lg border border-[var(--border-subtle)] sm:w-80 md:w-88 max-h-[80vh] overflow-y-auto rintik-scroll pointer-events-auto flex flex-col gap-3.5 z-50 animate-dropdown-in"
               >
-                {/* Header with live value and per-1km steppers */}
-                <div className="flex items-center justify-between">
-                  <div>
+                {/* Header with live status badge and ON/OFF switch */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
                     <div className="text-sm font-bold text-[var(--ink-primary)]">
                       Radius Jangkauan
                     </div>
                     <div className="text-xs text-[var(--ink-muted)]">
-                      Jarak custom 0 sampai 20 KM
+                      {isRadiusEnabled
+                        ? "Jarak custom 0 sampai 20 KM"
+                        : "Filter & lingkaran radius nonaktif"}
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-sm font-extrabold text-[var(--brand-red)] bg-red-50 border border-red-200 px-3 py-0.5 rounded-full shadow-xs">
-                      {radiusMeters <= 0
-                        ? "0 KM"
-                        : radiusMeters >= 1000
-                          ? `${(radiusMeters / 1000).toLocaleString("id-ID", { maximumFractionDigits: 1 })} KM`
-                          : `${radiusMeters} m`}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Continuous Range Slider (0 to 20,000 meters, step 100m for completely non-rigid selection) */}
-                <div className="flex flex-col gap-1.5">
-                  <input
-                    type="range"
-                    min="0"
-                    max="20000"
-                    step="100"
-                    value={radiusMeters}
-                    onChange={(e) => onRadiusChange(Number(e.target.value))}
-                    className="w-full accent-[var(--brand-orange)] cursor-pointer h-2.5 bg-slate-200 rounded-lg appearance-none"
-                  />
-                  <div className="flex justify-between text-xs text-[var(--ink-muted)] font-medium px-0.5">
-                    <span>0</span>
-                    <span>5 KM</span>
-                    <span>10 KM</span>
-                    <span>15 KM</span>
-                    <span>20 KM</span>
-                  </div>
-                </div>
-
-                {/* Stepper Buttons for Quick Single Kilometer Adjustments (supports any odd or even Km) */}
-                <div className="flex items-center justify-between px-2.5 py-1.5 bg-[var(--color-bg)] rounded-xl border border-[var(--border-subtle)] text-sm">
-                  <span className="text-xs sm:text-sm font-medium text-[var(--ink-secondary)]">
-                    Sesuaikan per 1 KM:
-                  </span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
+                    {isRadiusEnabled ? (
+                      <span className="text-xs font-extrabold text-[var(--brand-red)] bg-red-50 border border-red-200 px-2.5 py-0.5 rounded-full shadow-xs">
+                        {radiusMeters <= 0
+                          ? "0 KM"
+                          : radiusMeters >= 1000
+                            ? `${(radiusMeters / 1000).toLocaleString("id-ID", { maximumFractionDigits: 1 })} KM`
+                            : `${radiusMeters} m`}
+                      </span>
+                    ) : (
+                      <span className="text-xs font-semibold text-[var(--ink-muted)] bg-[var(--color-bg)] border border-[var(--border-subtle)] px-2.5 py-0.5 rounded-full">
+                        Nonaktif
+                      </span>
+                    )}
                     <button
                       type="button"
-                      onClick={() => onRadiusChange(Math.max(0, radiusMeters - 1000))}
-                      className="w-7 h-7 rounded-lg bg-[var(--bg-surface-white)] hover:bg-[var(--border-cream)] active:scale-[0.98] text-[var(--ink-primary)] font-bold flex items-center justify-center transition-colors border border-[var(--border-subtle)] shadow-xs focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] text-sm"
-                      title="Kurangi 1 KM"
+                      role="switch"
+                      aria-checked={isRadiusEnabled}
+                      aria-label={isRadiusEnabled ? "Nonaktifkan filter radius" : "Aktifkan filter radius"}
+                      title={isRadiusEnabled ? "Matikan filter radius" : "Aktifkan filter radius"}
+                      onClick={onToggleRadiusEnabled}
+                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full p-1 transition-colors focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${isRadiusEnabled
+                        ? "bg-[var(--brand-orange)]"
+                        : "bg-[var(--ink-muted)]/35"
+                        }`}
                     >
-                      -
-                    </button>
-                    <span className="min-w-[48px] text-center font-bold text-[var(--ink-primary)] text-sm">
-                      {radiusMeters >= 1000 ? `${(radiusMeters / 1000).toFixed(0)} KM` : `${radiusMeters}m`}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onRadiusChange(Math.min(20000, radiusMeters + 1000))}
-                      className="w-7 h-7 rounded-lg bg-[var(--bg-surface-white)] hover:bg-[var(--border-cream)] active:scale-[0.98] text-[var(--ink-primary)] font-bold flex items-center justify-center transition-colors border border-[var(--border-subtle)] shadow-xs focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] text-sm"
-                      title="Tambah 1 KM"
-                    >
-                      +
+                      <span
+                        aria-hidden="true"
+                        className={`pointer-events-none block h-4 w-4 rounded-full bg-[var(--bg-surface-white)] shadow-xs transition-transform ${isRadiusEnabled ? "translate-x-5" : "translate-x-0"}`}
+                      />
                     </button>
                   </div>
                 </div>
 
-                {/* Milestone Quick Jump Buttons (Requested: 250m, 500m, 1km, 2km, 3km, 4km, 5km, 10km, 15km, 20km) */}
-                <div className="flex flex-col gap-1.5 pt-1 border-t border-[var(--border-subtle)]">
-                  <span className="text-xs font-semibold text-[var(--ink-muted)]">
-                    Preset Cepat
-                  </span>
-                  <div className="grid grid-cols-5 gap-1.5">
-                    {[
-                      { label: "250m", value: 250 },
-                      { label: "500m", value: 500 },
-                      { label: "1 KM", value: 1000 },
-                      { label: "2 KM", value: 2000 },
-                      { label: "3 KM", value: 3000 },
-                      { label: "4 KM", value: 4000 },
-                      { label: "5 KM", value: 5000 },
-                      { label: "10 KM", value: 10000 },
-                      { label: "15 KM", value: 15000 },
-                      { label: "20 KM", value: 20000 },
-                    ].map((item) => (
+                <div className={`flex flex-col gap-3.5 transition-opacity ${isRadiusEnabled ? "opacity-100" : "opacity-55"}`}>
+                  {/* Continuous Range Slider (0 to 20,000 meters, step 100m for completely non-rigid selection) */}
+                  <div className="flex flex-col gap-1.5">
+                    <input
+                      type="range"
+                      min="0"
+                      max="20000"
+                      step="100"
+                      value={radiusMeters}
+                      onChange={(e) => onRadiusChange(Number(e.target.value))}
+                      aria-label="Atur jarak radius dalam meter"
+                      className={`w-full cursor-pointer h-2.5 bg-slate-200 rounded-lg appearance-none ${isRadiusEnabled ? "accent-[var(--brand-orange)]" : "accent-[var(--ink-muted)]"}`}
+                    />
+                    <div className="flex justify-between text-xs text-[var(--ink-muted)] font-medium px-0.5">
+                      <span>0</span>
+                      <span>5 KM</span>
+                      <span>10 KM</span>
+                      <span>15 KM</span>
+                      <span>20 KM</span>
+                    </div>
+                  </div>
+
+                  {/* Stepper Buttons for Quick Single Kilometer Adjustments (supports any odd or even Km) */}
+                  <div className="flex items-center justify-between px-2.5 py-1.5 bg-[var(--color-bg)] rounded-xl border border-[var(--border-subtle)] text-sm">
+                    <span className="text-xs sm:text-sm font-medium text-[var(--ink-secondary)]">
+                      Sesuaikan per 1 KM:
+                    </span>
+                    <div className="flex items-center gap-2">
                       <button
-                        key={item.value}
                         type="button"
-                        onClick={() => onRadiusChange(item.value)}
-                        className={`py-1 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${radiusMeters === item.value
-                          ? "bg-[var(--brand-orange)] text-[var(--ink-on-dark)] border-[var(--brand-orange)] shadow-xs"
-                          : "bg-[var(--color-bg)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:bg-[var(--border-cream)]"
-                          }`}
+                        onClick={() => onRadiusChange(Math.max(0, radiusMeters - 1000))}
+                        className="w-7 h-7 rounded-lg bg-[var(--bg-surface-white)] hover:bg-[var(--border-cream)] active:scale-[0.98] text-[var(--ink-primary)] font-bold flex items-center justify-center transition-colors border border-[var(--border-subtle)] shadow-xs focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] text-sm"
+                        title="Kurangi 1 KM"
                       >
-                        {item.label}
+                        -
                       </button>
-                    ))}
+                      <span className="min-w-[48px] text-center font-bold text-[var(--ink-primary)] text-sm">
+                        {radiusMeters >= 1000 ? `${(radiusMeters / 1000).toFixed(0)} KM` : `${radiusMeters}m`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onRadiusChange(Math.min(20000, radiusMeters + 1000))}
+                        className="w-7 h-7 rounded-lg bg-[var(--bg-surface-white)] hover:bg-[var(--border-cream)] active:scale-[0.98] text-[var(--ink-primary)] font-bold flex items-center justify-center transition-colors border border-[var(--border-subtle)] shadow-xs focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] text-sm"
+                        title="Tambah 1 KM"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Milestone Quick Jump Buttons (Requested: 250m, 500m, 1km, 2km, 3km, 4km, 5km, 10km, 15km, 20km) */}
+                  <div className="flex flex-col gap-1.5 pt-1 border-t border-[var(--border-subtle)]">
+                    <span className="text-xs font-semibold text-[var(--ink-muted)]">
+                      Preset Cepat
+                    </span>
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {[
+                        { label: "250m", value: 250 },
+                        { label: "500m", value: 500 },
+                        { label: "1 KM", value: 1000 },
+                        { label: "2 KM", value: 2000 },
+                        { label: "3 KM", value: 3000 },
+                        { label: "4 KM", value: 4000 },
+                        { label: "5 KM", value: 5000 },
+                        { label: "10 KM", value: 10000 },
+                        { label: "15 KM", value: 15000 },
+                        { label: "20 KM", value: 20000 },
+                      ].map((item) => (
+                        <button
+                          key={item.value}
+                          type="button"
+                          onClick={() => onRadiusChange(item.value)}
+                          className={`py-1 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${isRadiusEnabled && radiusMeters === item.value
+                            ? "bg-[var(--brand-orange)] text-[var(--ink-on-dark)] border-[var(--brand-orange)] shadow-xs"
+                            : "bg-[var(--color-bg)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:bg-[var(--border-cream)]"
+                            }`}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -851,7 +934,13 @@ export function MapPengunjungUI({
 
       {/* 4. LEFT FLOATING PANEL (4 DISTINCT STATES) */}
       {isLeftPanelOpen && (
-        <div className="absolute top-[86px] sm:top-[68px] left-0 sm:left-4 right-0 sm:right-auto bottom-0 sm:bottom-6 w-full max-w-full sm:max-w-[400px] bg-[var(--bg-surface-white)] sm:rounded-2xl shadow-2xl border-t sm:border border-[var(--border-subtle)] flex flex-col pointer-events-auto overflow-hidden z-25">
+        <div
+          className={`absolute left-0 sm:left-4 right-0 sm:right-auto bottom-0 sm:bottom-6 w-full max-w-full sm:max-w-[400px] bg-[var(--bg-surface-white)] sm:rounded-2xl shadow-2xl border-t sm:border border-[var(--border-subtle)] flex flex-col pointer-events-auto overflow-hidden z-25 ${
+            sidebarState === "ROUTE"
+              ? "top-auto max-h-[50dvh] rounded-t-2xl sm:top-[68px] sm:max-h-none"
+              : "top-[86px] sm:top-[68px]"
+          }`}
+        >
           {/* STATE 1: DAFTAR UMKM */}
           {sidebarState === "LIST" && (
             <div className="flex flex-col h-full">
@@ -875,55 +964,98 @@ export function MapPengunjungUI({
                 </button>
               </div>
 
-              {/* Quick Filter Toolbar: Rentang Harga & Rating (Bisa salah satu atau 2-2nya) */}
+              {/* Quick Sort Toolbar: Harga (none / naik / turun) & Rating (normal jarak / terbesar / terkecil) */}
               <div className="px-3.5 py-2 bg-[var(--color-bg)] border-b border-[var(--border-cream)] flex items-center justify-between gap-1.5 flex-wrap">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="text-[11px] font-bold text-[var(--ink-muted)]">
-                    Filter:
+                    Urutkan:
                   </span>
 
-                  <ModernSelect
-                    value={priceFilter}
-                    onChange={onPriceFilterChange}
-                    options={priceQuickOptions}
-                    leadingIcon={<Wallet className="w-3.5 h-3.5" />}
-                    menuTitle="Pilih Rentang Harga"
-                    menuFooterNote="Pengelompokan berdasarkan batas atas harga UMKM."
-                    ariaLabel="Filter Cepat Rentang Harga"
-                    isActive={priceFilter !== "all"}
-                    divideFirstOption={true}
-                    size="sm"
-                    rounded="full"
-                    activeTone="solid"
-                    minMenuWidth={292}
-                  />
-
-                  <ModernSelect
-                    value={ratingFilter}
-                    onChange={onRatingFilterChange}
-                    options={ratingQuickOptions}
-                    leadingIcon={<Star className="w-3.5 h-3.5" />}
-                    menuTitle="Pilih Tingkat Rating"
-                    ariaLabel="Filter Cepat Tingkat Rating"
-                    isActive={ratingFilter !== "all"}
-                    divideFirstOption={true}
-                    size="sm"
-                    rounded="full"
-                    activeTone="solid"
-                    minMenuWidth={256}
-                  />
-                </div>
-
-                {(priceFilter !== "all" || ratingFilter !== "all") && (
                   <button
                     type="button"
                     onClick={() => {
-                      onPriceFilterChange("all");
-                      onRatingFilterChange("all");
+                      if (priceSort === "none") onPriceSortChange("asc");
+                      else if (priceSort === "asc") onPriceSortChange("desc");
+                      else onPriceSortChange("none");
+                    }}
+                    title={
+                      priceSort === "none"
+                        ? "Urutkan harga terendah ke tertinggi"
+                        : priceSort === "asc"
+                          ? "Harga terendah ke tertinggi, klik untuk tertinggi ke terendah"
+                          : "Harga tertinggi ke terendah, klik untuk kembali ke jarak terdekat"
+                    }
+                    aria-label={
+                      priceSort === "none"
+                        ? "Urutkan harga: normal"
+                        : priceSort === "asc"
+                          ? "Urutkan harga: terendah ke tertinggi"
+                          : "Urutkan harga: tertinggi ke terendah"
+                    }
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs border transition-colors cursor-pointer active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+                      priceSort !== "none"
+                        ? "bg-[var(--brand-orange)] text-[var(--ink-on-dark)] border-[var(--brand-orange)] font-bold shadow-xs hover:bg-[var(--brand-orange-hover)]"
+                        : "bg-[var(--bg-surface-white)] text-[var(--ink-primary)] border-[var(--border-subtle)] font-semibold hover:border-[var(--brand-orange)]"
+                    }`}
+                  >
+                    <Wallet
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        priceSort !== "none" ? "text-[var(--ink-on-dark)]" : "text-[var(--ink-muted)]"
+                      }`}
+                    />
+                    <span>Harga</span>
+                    {priceSort === "asc" && <ArrowUp className="w-3.5 h-3.5 shrink-0" />}
+                    {priceSort === "desc" && <ArrowDown className="w-3.5 h-3.5 shrink-0" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (ratingSort === "none") onRatingSortChange("desc");
+                      else if (ratingSort === "desc") onRatingSortChange("asc");
+                      else onRatingSortChange("none");
+                    }}
+                    title={
+                      ratingSort === "none"
+                        ? "Urutkan rating dari terbesar ke kecil"
+                        : ratingSort === "desc"
+                          ? "Rating terbesar ke kecil, klik untuk kecil ke besar"
+                          : "Rating kecil ke besar, klik untuk kembali ke jarak terdekat"
+                    }
+                    aria-label={
+                      ratingSort === "none"
+                        ? "Urutkan rating: normal jarak terdekat"
+                        : ratingSort === "desc"
+                          ? "Urutkan rating: terbesar ke kecil"
+                          : "Urutkan rating: kecil ke besar"
+                    }
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs border transition-colors cursor-pointer active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+                      ratingSort !== "none"
+                        ? "bg-[var(--brand-orange)] text-[var(--ink-on-dark)] border-[var(--brand-orange)] font-bold shadow-xs hover:bg-[var(--brand-orange-hover)]"
+                        : "bg-[var(--bg-surface-white)] text-[var(--ink-primary)] border-[var(--border-subtle)] font-semibold hover:border-[var(--brand-orange)]"
+                    }`}
+                  >
+                    <Star
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        ratingSort !== "none" ? "text-[var(--ink-on-dark)]" : "text-[var(--ink-muted)]"
+                      }`}
+                    />
+                    <span>Rating</span>
+                    {ratingSort === "desc" && <ArrowDown className="w-3.5 h-3.5 shrink-0" />}
+                    {ratingSort === "asc" && <ArrowUp className="w-3.5 h-3.5 shrink-0" />}
+                  </button>
+                </div>
+
+                {(priceSort !== "none" || ratingSort !== "none") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onPriceSortChange("none");
+                      onRatingSortChange("none");
                     }}
                     className="text-[11px] font-bold text-[var(--brand-red)] hover:underline cursor-pointer"
                   >
-                    Reset Filter
+                    Reset Urutan
                   </button>
                 )}
               </div>
@@ -1076,7 +1208,8 @@ export function MapPengunjungUI({
                 <button
                   type="button"
                   onClick={() => onSetSidebarState("ROUTE")}
-                  className="flex-1 py-2.5 rounded-xl bg-[var(--brand-orange)] hover:bg-[var(--brand-orange-hover)] text-[var(--ink-on-dark)] text-sm font-bold transition-colors flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                  title="Tampilkan pratinjau rute di peta RINTIK terlebih dahulu"
+                  className="flex-1 py-2.5 rounded-xl bg-[var(--brand-orange)] hover:bg-[var(--brand-orange-hover)] text-[var(--ink-on-dark)] text-sm font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                 >
                   <Navigation className="w-4 h-4" />
                   <span>Rute ke sini</span>
@@ -1087,7 +1220,7 @@ export function MapPengunjungUI({
                     onRadiusChange(1000);
                     onSetSidebarState("LIST");
                   }}
-                  className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface-white)] hover:bg-[var(--color-bg)] border border-[var(--border-subtle)] text-[var(--ink-primary)] text-sm font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                  className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface-white)] hover:bg-[var(--color-bg)] border border-[var(--border-subtle)] text-[var(--ink-primary)] text-sm font-semibold transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                 >
                   UMKM terdekat
                 </button>
@@ -1095,15 +1228,28 @@ export function MapPengunjungUI({
             </div>
           )}
 
-          {/* STATE 3: PANDUAN RUTE OSRM (Map Pengunjung-4) */}
-          {sidebarState === "ROUTE" && selectedUmkm && (
+          {/* STATE 3: PANDUAN RUTE DI PETA RINTIK + OPSIONAL BUKA GOOGLE MAPS */}
+          {sidebarState === "ROUTE" && selectedUmkm && (() => {
+            const isKelurahanCoord = isKoordinatKelurahan(selectedUmkm.source);
+            const googleMapsUrl = buildGoogleMapsDirectionsUrl({
+              origin: userCoords,
+              destLat: selectedUmkm.latitude,
+              destLng: selectedUmkm.longitude,
+              mode: routeMode,
+              namaUmkm: selectedUmkm.nama_umkm,
+              alamat: selectedUmkm.alamat,
+              kelurahan: selectedUmkm.kelurahan,
+              kecamatan: selectedUmkm.kecamatan,
+              useAddressQuery: isKelurahanCoord,
+            });
+            return (
             <div className="flex flex-col h-full">
               {/* Back Link */}
               <div className="p-3 bg-[var(--color-bg)] border-b border-[var(--border-cream)] flex items-center justify-between">
                 <button
                   type="button"
                   onClick={() => onSetSidebarState("DETAIL")}
-                  className="flex items-center gap-1.5 text-sm font-bold text-[var(--brand-red)] hover:underline focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                  className="flex items-center gap-1.5 text-sm font-bold text-[var(--brand-red)] hover:underline cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                 >
                   <ChevronLeft className="w-4 h-4" />
                   <span>Detail UMKM</span>
@@ -1111,17 +1257,24 @@ export function MapPengunjungUI({
                 <button
                   type="button"
                   onClick={onToggleLeftPanel}
-                  className="p-1 rounded-full text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  className="p-1 rounded-full text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                  title="Tutup Panel Rute"
+                  aria-label="Tutup Panel Rute"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
               {/* Route Parameters */}
-              <div className="p-4 flex-1 overflow-y-auto space-y-4">
-                <h2 className="text-base font-bold text-[var(--ink-primary)]">
-                  Rute ke {selectedUmkm.nama_umkm}
-                </h2>
+              <div className="p-4 flex-1 overflow-y-auto space-y-3.5">
+                <div>
+                  <h2 className="text-base font-bold text-[var(--ink-primary)]">
+                    Rute ke {selectedUmkm.nama_umkm}
+                  </h2>
+                  <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+                    Jalur ditampilkan langsung pada peta RINTIK sebelum beralih ke navigasi eksternal.
+                  </p>
+                </div>
 
                 {/* Origin & Destination Card */}
                 <div className="p-3.5 rounded-xl bg-[var(--color-bg)] border border-[var(--border-cream)] space-y-2 text-sm">
@@ -1131,11 +1284,12 @@ export function MapPengunjungUI({
                       Titik awal: <strong>Lokasi Anda (titik biru)</strong>
                     </span>
                   </div>
-                  <div className="h-4 border-l-2 border-dashed border-[var(--border-cream)] ml-1" />
+                  <div className="h-3.5 border-l-2 border-dashed border-[var(--border-cream)] ml-1" />
                   <div className="flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-full bg-[var(--brand-red)] shrink-0" />
                     <span className="text-[var(--ink-secondary)] truncate">
-                      Tujuan: <strong>{selectedUmkm.nama_umkm}</strong> · {selectedUmkm.kelurahan}
+                      Tujuan: <strong>{selectedUmkm.nama_umkm}</strong>
+                      {selectedUmkm.kelurahan ? `, ${selectedUmkm.kelurahan}` : ""}
                     </span>
                   </div>
                 </div>
@@ -1158,7 +1312,7 @@ export function MapPengunjungUI({
                           key={mode.id}
                           type="button"
                           onClick={() => onSelectRouteMode(mode.id)}
-                          className={`flex flex-col items-center justify-center py-2.5 px-1.5 rounded-xl border transition-colors focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${isActive
+                          className={`flex flex-col items-center justify-center py-2.5 px-1.5 rounded-xl border transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${isActive
                             ? "bg-[var(--color-primary)] text-[var(--ink-primary)] border-[var(--brand-orange)] font-bold shadow-sm"
                             : "bg-[var(--bg-surface-white)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:bg-[var(--color-bg)]"
                             }`}
@@ -1175,47 +1329,81 @@ export function MapPengunjungUI({
                 {/* Route Result Estimate Card */}
                 {isRoutingLoading ? (
                   <div className="p-4 rounded-xl bg-[var(--color-bg)] border border-[var(--color-primary)] text-center text-sm text-[var(--ink-primary)] motion-safe:animate-pulse">
-                    Menghitung rute…
+                    Menghitung rute di peta RINTIK…
                   </div>
                 ) : routeResult ? (
-                  <div className="p-4 rounded-xl bg-[var(--color-bg)] border border-[var(--brand-red)]">
-                    <div className="text-xl font-extrabold text-[var(--brand-red)]">
-                      ± {routeResult.distanceKm} KM · {routeResult.durationMinutes} mnt
-                    </div>
-                    <div className="text-xs sm:text-sm text-[var(--ink-secondary)] mt-1">
-                      {routeResult.isFallback
-                        ? "Garis lurus estimasi (Layanan OSRM eksternal sedang sibuk)"
-                        : "Estimasi dari layanan rute OSRM."}
+                  <div className="p-3.5 rounded-xl bg-[var(--color-bg)] border border-[var(--brand-red)] space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-xl font-extrabold text-[var(--brand-red)] leading-tight">
+                          ± {routeResult.distanceKm} KM ({routeResult.durationMinutes} mnt)
+                        </div>
+                        <div className="text-xs text-[var(--ink-secondary)] mt-1">
+                          {routeResult.isFallback
+                            ? "Estimasi garis lurus di peta RINTIK (layanan rute eksternal sedang sibuk)."
+                            : "Rute jalan ditampilkan di peta RINTIK via layanan OSRM."}
+                        </div>
+                      </div>
+                      {onFocusRoute && (
+                        <button
+                          type="button"
+                          onClick={onFocusRoute}
+                          title="Pusatkan jalur rute di peta RINTIK"
+                          className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface-white)] hover:bg-[var(--border-cream)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--ink-primary)] transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                        >
+                          <LocateFixed className="w-3.5 h-3.5 text-[var(--brand-red)]" />
+                          <span>Fokus</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 ) : null}
+
+                {isKelurahanCoord && (
+                  <div className="p-3 rounded-xl bg-[var(--color-bg)] border border-[var(--color-primary)] text-[var(--ink-primary)] text-xs flex gap-2">
+                    <Info className="w-4 h-4 text-[var(--brand-orange)] shrink-0 mt-0.5" />
+                    <span>
+                      Pin UMKM ini masih berada di tingkat kelurahan, bukan titik presisi gerai. Jalur di peta RINTIK bersifat perkiraan; tombol Google Maps diarahkan langsung ke nama dan alamat gerai.
+                    </span>
+                  </div>
+                )}
               </div>
 
-              {/* Action Buttons */}
+              {/* Action Buttons: Rute di Peta RINTIK dulu, baru tombol buka Google Maps */}
               <div className="p-3.5 bg-[var(--color-bg)] border-t border-[var(--border-cream)] flex gap-2">
                 <button
                   type="button"
                   onClick={onToggleSetOrigin}
-                  className={`flex-1 py-2.5 rounded-xl text-sm font-semibold border transition-colors flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${isSettingOrigin
+                  className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold border transition-colors flex items-center justify-center gap-1.5 cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+                    !isRoutingLoading && routeResult ? "flex-1" : "w-full"
+                  } ${isSettingOrigin
                     ? "bg-[var(--brand-red)] text-[var(--ink-on-dark)] border-[var(--brand-red)]"
                     : "bg-[var(--bg-surface-white)] text-[var(--ink-primary)] border-[var(--border-subtle)] hover:bg-[var(--color-bg)]"
                     }`}
                 >
-                  <Crosshair className="w-4 h-4" />
+                  <Crosshair className="w-4 h-4 shrink-0" />
                   <span>{isSettingOrigin ? "Klik peta untuk titik" : "Ganti titik awal"}</span>
                 </button>
-                <a
-                  href={`https://www.google.com/maps/dir/?api=1&destination=${selectedUmkm.latitude},${selectedUmkm.longitude}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex-1 py-2.5 rounded-xl bg-[var(--brand-orange)] hover:bg-[var(--brand-orange-hover)] text-[var(--ink-on-dark)] text-sm font-bold transition-colors flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-                >
-                  <Navigation className="w-4 h-4" />
-                  <span>Mulai rute</span>
-                </a>
+                {!isRoutingLoading && routeResult && (
+                  <a
+                    href={googleMapsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={
+                      isKelurahanCoord
+                        ? "Buka Google Maps mencari nama dan alamat gerai ini"
+                        : "Buka navigasi ke koordinat gerai di Google Maps"
+                    }
+                    className="flex-1 py-2.5 px-3 rounded-xl bg-[var(--brand-orange)] hover:bg-[var(--brand-orange-hover)] text-[var(--ink-on-dark)] text-xs sm:text-sm font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                  >
+                    <ExternalLink className="w-4 h-4 shrink-0" />
+                    <span>Buka Google Maps</span>
+                  </a>
+                )}
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {/* STATE 4: HASIL KOSONG (Map Pengunjung-5) */}
           {sidebarState === "EMPTY" && (
@@ -1362,7 +1550,11 @@ export function MapPengunjungUI({
       )}
 
       {/* 6. BOTTOM-RIGHT CONTROLS: LAYER DRAWER & RECENTER */}
-      <div className="absolute bottom-3 sm:bottom-6 right-3 sm:right-6 pointer-events-auto flex flex-col items-end gap-2 sm:gap-2.5">
+      <div
+        className={`absolute bottom-3 sm:bottom-6 right-3 sm:right-6 pointer-events-auto flex-col items-end gap-2 sm:gap-2.5 ${
+          isLeftPanelOpen && sidebarState === "ROUTE" ? "hidden sm:flex" : "flex"
+        }`}
+      >
         {/* Layer Peta Drawer (Map Pengunjung-6) */}
         {isLayersOpen && (
           <div className="bg-[var(--bg-surface-white)] rounded-2xl p-4 shadow-2xl border border-[var(--border-subtle)] w-64 mb-1 flex flex-col gap-2.5">

@@ -652,7 +652,7 @@ export function MapCalonUsahaUI({
                     {" "}
                     {analysisData.umkm_sejenis.koordinat_kelurahan.toLocaleString("id-ID")} dari{" "}
                     {analysisData.umkm_sejenis.jumlah.toLocaleString("id-ID")} UMKM sejenis memakai koordinat
-                    tingkat kelurahan, sehingga jaraknya bersifat perkiraan.
+                    perkiraan (tingkat kelurahan / ruas jalan), sehingga jaraknya bersifat perkiraan.
                   </>
                 )}{" "}
                 Data stasiun dan terminal belum tersedia sehingga tidak dianalisis.

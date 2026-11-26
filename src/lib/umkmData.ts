@@ -13,16 +13,29 @@ export const UMKM_GEOJSON_URL = "/data/master_umkm_final_update.geojson";
 export const DATA_TIDAK_TERSEDIA = "Data tidak tersedia";
 
 const TAG_KOORDINAT_KELURAHAN = "[koordinat diperbaiki ke kelurahan]";
+const TAG_KOORDINAT_RUAS_JALAN = "[koordinat diperbaiki ke ruas jalan]";
 
-/** true jika koordinat record ini hanya representasi tingkat kelurahan (PRD 10.1a). */
+/** true jika koordinat record ini masih bersifat perkiraan (kelurahan atau ruas jalan, PRD 10.1a). */
 export function isKoordinatKelurahan(source?: string | null): boolean {
-  return !!source && source.toLowerCase().includes(TAG_KOORDINAT_KELURAHAN);
+  if (!source) return false;
+  const lower = source.toLowerCase();
+  return lower.includes(TAG_KOORDINAT_KELURAHAN) || lower.includes(TAG_KOORDINAT_RUAS_JALAN);
+}
+
+/** true jika koordinat record ini ditempatkan pada ruas jalan sesuai alamat (bukan titik presisi gerai). */
+export function isKoordinatRuasJalan(source?: string | null): boolean {
+  return !!source && source.toLowerCase().includes(TAG_KOORDINAT_RUAS_JALAN);
 }
 
 /** Teks sumber tanpa penanda teknis koordinat. */
 export function formatSumber(source?: string | null): string {
   if (!source) return DATA_TIDAK_TERSEDIA;
-  return source.replace(TAG_KOORDINAT_KELURAHAN, "").trim() || DATA_TIDAK_TERSEDIA;
+  return (
+    source
+      .replace(TAG_KOORDINAT_KELURAHAN, "")
+      .replace(TAG_KOORDINAT_RUAS_JALAN, "")
+      .trim() || DATA_TIDAK_TERSEDIA
+  );
 }
 
 function textOrNull(v: unknown): string | null {

@@ -275,16 +275,18 @@ export interface MapLibreRouteLayerProps {
 }
 
 const ROUTE_SOURCE_ID = "rintik-route-source";
+const ROUTE_CASING_LAYER_ID = "rintik-route-casing";
 const ROUTE_LAYER_ID = "rintik-route-line";
 
 /**
- * Layer Garis Rute Navigasi OSRM berbasis GPU MapLibre (#C62828).
+ * Layer Garis Rute Navigasi OSRM berbasis GPU MapLibre (#C62828 dengan casing putih).
  */
 export const MapLibreRouteLayer = React.memo(function MapLibreRouteLayer({
   coordinates,
   isFallback = false,
 }: MapLibreRouteLayerProps) {
   const { map, isStyleReady, styleRevision } = useMapLibre();
+  const isFallbackRef = useRef(isFallback);
 
   const geojson = useMemo<Feature<LineString>>(
     () => ({
@@ -302,7 +304,8 @@ export const MapLibreRouteLayer = React.memo(function MapLibreRouteLayer({
 
   useEffect(() => {
     geojsonRef.current = geojson;
-  }, [geojson]);
+    isFallbackRef.current = isFallback;
+  }, [geojson, isFallback]);
 
   useEffect(() => {
     if (!map || !isStyleReady) return;
@@ -314,6 +317,27 @@ export const MapLibreRouteLayer = React.memo(function MapLibreRouteLayer({
     }
 
     const beforeLayer = map.getLayer("rintik-umkm-pins-layer") ? "rintik-umkm-pins-layer" : undefined;
+    const fallback = isFallbackRef.current;
+
+    if (!map.getLayer(ROUTE_CASING_LAYER_ID)) {
+      map.addLayer(
+        {
+          id: ROUTE_CASING_LAYER_ID,
+          type: "line",
+          source: ROUTE_SOURCE_ID,
+          layout: {
+            "line-join": "round",
+            "line-cap": "round",
+          },
+          paint: {
+            "line-color": "#FFFFFF",
+            "line-width": fallback ? 7 : 9,
+            "line-opacity": 0.92,
+          },
+        },
+        beforeLayer
+      );
+    }
 
     if (!map.getLayer(ROUTE_LAYER_ID)) {
       map.addLayer(
@@ -327,9 +351,9 @@ export const MapLibreRouteLayer = React.memo(function MapLibreRouteLayer({
           },
           paint: {
             "line-color": "#C62828",
-            "line-width": isFallback ? 4 : 5,
-            "line-opacity": isFallback ? 0.85 : 0.9,
-            ...(isFallback ? { "line-dasharray": [2, 2] } : {}),
+            "line-width": fallback ? 4 : 5,
+            "line-opacity": fallback ? 0.88 : 0.95,
+            ...(fallback ? { "line-dasharray": [2, 2] } : {}),
           },
         },
         beforeLayer
@@ -340,19 +364,32 @@ export const MapLibreRouteLayer = React.memo(function MapLibreRouteLayer({
       try {
         if (map.getStyle()) {
           if (map.getLayer(ROUTE_LAYER_ID)) map.removeLayer(ROUTE_LAYER_ID);
+          if (map.getLayer(ROUTE_CASING_LAYER_ID)) map.removeLayer(ROUTE_CASING_LAYER_ID);
           if (map.getSource(ROUTE_SOURCE_ID)) map.removeSource(ROUTE_SOURCE_ID);
         }
       } catch {
         // noop
       }
     };
-  }, [map, isStyleReady, styleRevision, isFallback]);
+  }, [map, isStyleReady, styleRevision]);
 
   useEffect(() => {
     if (!map || !isStyleReady) return;
     const src = map.getSource(ROUTE_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
     if (src) src.setData(geojson);
   }, [map, isStyleReady, geojson, styleRevision]);
+
+  useEffect(() => {
+    if (!map || !isStyleReady) return;
+    if (map.getLayer(ROUTE_CASING_LAYER_ID)) {
+      map.setPaintProperty(ROUTE_CASING_LAYER_ID, "line-width", isFallback ? 7 : 9);
+    }
+    if (map.getLayer(ROUTE_LAYER_ID)) {
+      map.setPaintProperty(ROUTE_LAYER_ID, "line-width", isFallback ? 4 : 5);
+      map.setPaintProperty(ROUTE_LAYER_ID, "line-opacity", isFallback ? 0.88 : 0.95);
+      map.setPaintProperty(ROUTE_LAYER_ID, "line-dasharray", isFallback ? [2, 2] : undefined);
+    }
+  }, [map, isStyleReady, isFallback, styleRevision]);
 
   return null;
 });

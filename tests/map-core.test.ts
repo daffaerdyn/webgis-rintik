@@ -16,6 +16,7 @@ import {
   hitungDurasiMenit,
   buatGarisLurusFallback,
   getMultiModalRoute,
+  buildGoogleMapsDirectionsUrl,
 } from "../src/components/map/MapRoutingService.ts";
 
 test("Milestone 2 — MapCustomPins Component Specifications", async (t) => {
@@ -144,5 +145,39 @@ test("Milestone 2 — MapRoutingService Multi-Modal Calculations & Fallbacks", a
     assert.equal(result.isFallback, true);
     assert.ok(result.distanceKm > 0);
     assert.equal(result.coordinates.length, 2);
+  });
+
+  await t.test("buildGoogleMapsDirectionsUrl uses name+address query for kelurahan-level coordinates and exact coords for precise records", () => {
+    const approxUrl = buildGoogleMapsDirectionsUrl({
+      origin: { lat: -6.6143, lng: 106.8082 },
+      destLat: -6.615127,
+      destLng: 106.809926,
+      mode: "jalan_kaki",
+      namaUmkm: "Waroeng Taman Rempah",
+      alamat: "Jl. Sukasari 1 No. 14",
+      kelurahan: "Sukasari",
+      kecamatan: "Bogor Timur",
+      useAddressQuery: true,
+    });
+    const parsedApprox = new URL(approxUrl);
+    assert.equal(parsedApprox.searchParams.get("origin"), "-6.6143,106.8082");
+    assert.equal(
+      parsedApprox.searchParams.get("destination"),
+      "Waroeng Taman Rempah, Jl. Sukasari 1 No. 14, Bogor Timur, Kota Bogor"
+    );
+    assert.equal(parsedApprox.searchParams.get("travelmode"), "walking");
+
+    const preciseUrl = buildGoogleMapsDirectionsUrl({
+      origin: { lat: -6.595, lng: 106.79 },
+      destLat: -6.596539,
+      destLng: 106.788324,
+      mode: "motor",
+      namaUmkm: "Mozza Cookies",
+      alamat: "Panaragan Baru No 1",
+      useAddressQuery: false,
+    });
+    const parsedPrecise = new URL(preciseUrl);
+    assert.equal(parsedPrecise.searchParams.get("destination"), "-6.596539,106.788324");
+    assert.equal(parsedPrecise.searchParams.get("travelmode"), "driving");
   });
 });

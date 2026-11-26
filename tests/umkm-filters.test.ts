@@ -7,6 +7,7 @@ import {
   parsePriceRange,
   matchesPriceFilter,
   matchesRatingFilter,
+  compareUmkmItems,
 } from "../src/lib/umkmFilters.ts";
 
 test("umkmFilters — boundary checks for price and rating buckets", async (t) => {
@@ -90,5 +91,50 @@ test("umkmFilters — boundary checks for price and rating buckets", async (t) =
     assert.equal(below, 498);
     assert.equal(equal, 324);
     assert.equal(above, 403);
+  });
+
+  await t.test("compareUmkmItems sorts by distance, rating, price, and combined criteria", () => {
+    const sample = [
+      { id: "A", range_harga: "Rp 30.000 - Rp 120.000", rating: 4.5, jarak_meter: 100 },
+      { id: "B", range_harga: "Rp 10.000 - Rp 25.000", rating: 4.9, jarak_meter: 300 },
+      { id: "C", range_harga: "Rp 15.000 - Rp 50.000", rating: 4.9, jarak_meter: 200 },
+      { id: "D", range_harga: "Rp 10.000 - Rp 40.000", rating: 4.7, jarak_meter: 150 },
+    ];
+
+    // Normal: jarak terdekat
+    assert.deepEqual(
+      [...sample].sort((a, b) => compareUmkmItems(a, b, "none", "none")).map((x) => x.id),
+      ["A", "D", "C", "B"]
+    );
+
+    // Harga naik (asc): min terendah, tie-break max terendah
+    assert.deepEqual(
+      [...sample].sort((a, b) => compareUmkmItems(a, b, "asc", "none")).map((x) => x.id),
+      ["B", "D", "C", "A"]
+    );
+
+    // Harga turun (desc): max tertinggi
+    assert.deepEqual(
+      [...sample].sort((a, b) => compareUmkmItems(a, b, "desc", "none")).map((x) => x.id),
+      ["A", "C", "D", "B"]
+    );
+
+    // Rating terbesar ke kecil (desc), tie-break jarak terdekat
+    assert.deepEqual(
+      [...sample].sort((a, b) => compareUmkmItems(a, b, "none", "desc")).map((x) => x.id),
+      ["C", "B", "D", "A"]
+    );
+
+    // Rating kecil ke besar (asc)
+    assert.deepEqual(
+      [...sample].sort((a, b) => compareUmkmItems(a, b, "none", "asc")).map((x) => x.id),
+      ["A", "D", "C", "B"]
+    );
+
+    // Gabungan Rating desc + Harga asc: B dan C sama-sama 4.9, B lebih murah (10k vs 15k)
+    assert.deepEqual(
+      [...sample].sort((a, b) => compareUmkmItems(a, b, "asc", "desc")).map((x) => x.id),
+      ["B", "C", "D", "A"]
+    );
   });
 });

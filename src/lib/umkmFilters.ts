@@ -1,5 +1,13 @@
 export type PriceFilterValue = "all" | "hemat" | "menengah" | "premium";
 export type RatingFilterValue = "all" | "below_4_7" | "equal_4_7" | "above_4_7";
+export type PriceSortOrder = "none" | "asc" | "desc";
+export type RatingSortOrder = "none" | "desc" | "asc";
+
+export interface SortableUmkm {
+  range_harga?: string | null;
+  rating?: number | null;
+  jarak_meter?: number | null;
+}
 
 export interface PriceRangeParsed {
   min: number;
@@ -146,4 +154,43 @@ export function getPriceFilterLabel(filter: PriceFilterValue): string {
 export function getRatingFilterLabel(filter: RatingFilterValue): string {
   const found = RATING_FILTER_OPTIONS.find((opt) => opt.value === filter);
   return found ? (found.badge ? `${found.label} (${found.badge})` : found.label) : "Semua Rating";
+}
+
+/**
+ * Pembanding pengurutan daftar UMKM berdasarkan rating, harga, dan jarak terdekat sebagai fallback.
+ */
+export function compareUmkmItems<T extends SortableUmkm>(
+  a: T,
+  b: T,
+  priceSort: PriceSortOrder,
+  ratingSort: RatingSortOrder
+): number {
+  const distA = a.jarak_meter ?? Number.MAX_SAFE_INTEGER;
+  const distB = b.jarak_meter ?? Number.MAX_SAFE_INTEGER;
+
+  if (ratingSort !== "none") {
+    const hasRatA = typeof a.rating === "number" && Number.isFinite(a.rating);
+    const hasRatB = typeof b.rating === "number" && Number.isFinite(b.rating);
+    if (hasRatA !== hasRatB) return hasRatA ? -1 : 1;
+    if (hasRatA && hasRatB) {
+      const diff = ratingSort === "desc" ? b.rating! - a.rating! : a.rating! - b.rating!;
+      if (Math.abs(diff) > RATING_EPSILON) return diff;
+    }
+  }
+
+  if (priceSort !== "none") {
+    const pA = parsePriceRange(a.range_harga);
+    const pB = parsePriceRange(b.range_harga);
+    const hasPriceA = pA.min > 0 || pA.max > 0;
+    const hasPriceB = pB.min > 0 || pB.max > 0;
+    if (hasPriceA !== hasPriceB) return hasPriceA ? -1 : 1;
+    if (hasPriceA && hasPriceB) {
+      const primaryDiff = priceSort === "asc" ? pA.min - pB.min : pB.max - pA.max;
+      if (primaryDiff !== 0) return primaryDiff;
+      const secondaryDiff = priceSort === "asc" ? pA.max - pB.max : pB.min - pA.min;
+      if (secondaryDiff !== 0) return secondaryDiff;
+    }
+  }
+
+  return distA - distB;
 }
