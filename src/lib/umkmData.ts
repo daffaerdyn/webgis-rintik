@@ -6,7 +6,7 @@
  * - FR-03: record tanpa koordinat valid TIDAK ditampilkan di peta.
  * - BR-05 / BR-20: field `source` asli dibawa sampai ke UI.
  */
-import type { UmkmItem } from "@/components/map/MapPengunjungUI";
+import type { UmkmItem } from "@/components/map/PengunjungUI";
 import { BOGOR_BOUNDS, KATEGORI_VALID, normalizeRegionString } from "./constants";
 
 export const UMKM_GEOJSON_URL = "/data/master_umkm_final_update.geojson";

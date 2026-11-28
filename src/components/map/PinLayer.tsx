@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import * as maplibregl from "maplibre-gl";
 import type { FeatureCollection, Point } from "geojson";
-import { useMapLibre } from "./MapLibreCore";
+import { useMapCore } from "./MapCore";
 import {
   buildCategoryPinHtml,
   buildCompetitorPinHtml,
@@ -12,12 +12,12 @@ import {
   getUmkmSpriteId,
   registerMapLibrePinSprites,
 } from "./MapLibrePinSprites";
-import type { UmkmItem } from "./MapPengunjungUI";
+import type { UmkmItem } from "./PengunjungUI";
 
 const SOURCE_ID = "rintik-umkm-pins-source";
 export const UMKM_PIN_LAYER_ID = "rintik-umkm-pins-layer";
 
-export interface MapLibrePinLayerProps {
+export interface PinLayerProps {
   pins: UmkmItem[];
   variant?: "category" | "competitor";
   categoryOverride?: string | null;
@@ -31,15 +31,15 @@ export interface MapLibrePinLayerProps {
  * Seluruh ribuan pin dirender langsung di GPU (60fps tanpa JS redraw loop),
  * dan hanya 1 elemen DOM <Marker> yang dibuat untuk pin yang sedang terpilih.
  */
-export const MapLibrePinLayer = React.memo(function MapLibrePinLayer({
+export const PinLayer = React.memo(function PinLayer({
   pins,
   variant = "category",
   categoryOverride = null,
   selectedId = null,
   interactive = true,
   onSelectPin,
-}: MapLibrePinLayerProps) {
-  const { map, isStyleReady, styleRevision } = useMapLibre();
+}: PinLayerProps) {
+  const { map, isStyleReady, styleRevision } = useMapCore();
   const selectedMarkerRef = useRef<maplibregl.Marker | null>(null);
   const itemsByIdRef = useRef<Map<string, UmkmItem>>(new Map());
   const interactiveRef = useRef(interactive);
@@ -219,4 +219,4 @@ export const MapLibrePinLayer = React.memo(function MapLibrePinLayer({
   return null;
 });
 
-export default MapLibrePinLayer;
+export default PinLayer;

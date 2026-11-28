@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
 
@@ -10,7 +10,14 @@ interface SplitLogoProps {
   className?: string;
 }
 
-function isRectOverlapping(r1: DOMRect, r2: DOMRect): boolean {
+interface SimpleRect {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+function isRectOverlapping(r1: SimpleRect, r2: DOMRect): boolean {
   return !(
     r2.bottom <= r1.top ||
     r2.top >= r1.bottom ||
@@ -19,88 +26,133 @@ function isRectOverlapping(r1: DOMRect, r2: DOMRect): boolean {
   );
 }
 
+const COLLISION_FILTER = "drop-shadow(0 1px 2px rgba(0, 0, 0, 0.78))";
+
+/**
+ * Zero-re-render adaptive split-color RINTIK logo.
+ * Mutates white/red layer styles directly via DOM refs inside a coalesced rAF
+ * and caches fixed header/hero geometry so scrolling triggers zero React renders
+ * and zero querySelectorAll() scans per frame.
+ */
 export function SplitLogo({
   isMenuOpen = false,
   onLogoClick,
   className = "w-28 sm:w-32 md:w-36",
 }: SplitLogoProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [logoState, setLogoState] = useState<{
-    mode: "all-white" | "all-red" | "split";
-    splitY: number | null;
-  }>({
-    mode: "all-white",
-    splitY: null,
-  });
+  const whiteLayerRef = useRef<HTMLDivElement>(null);
+  const redLayerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    let animationFrameId: number;
+    let rafId = 0;
+    let heroEl: HTMLElement | null = null;
+    let heroHeight = 0;
+    let logoRect: SimpleRect | null = null;
+    let collideEls: HTMLElement[] = [];
+
+    let lastMode: "all-white" | "all-red" | "split" | null = null;
+    let lastSplitY: number | null = null;
+    let lastCollision: boolean | null = null;
+
+    const applyVisualState = (
+      mode: "all-white" | "all-red" | "split",
+      splitY: number | null,
+      hasCollision: boolean
+    ) => {
+      if (
+        mode === lastMode &&
+        splitY === lastSplitY &&
+        hasCollision === lastCollision
+      ) {
+        return;
+      }
+
+      lastMode = mode;
+      lastSplitY = splitY;
+      lastCollision = hasCollision;
+
+      const whiteEl = whiteLayerRef.current;
+      const redEl = redLayerRef.current;
+      if (!whiteEl || !redEl) return;
+
+      if (mode === "all-red") {
+        whiteEl.style.clipPath = "inset(0 0 100% 0)";
+        whiteEl.style.opacity = "0";
+        whiteEl.style.filter = "";
+        redEl.style.clipPath = "none";
+        redEl.style.opacity = "1";
+      } else if (mode === "all-white") {
+        whiteEl.style.clipPath = "none";
+        whiteEl.style.opacity = "1";
+        whiteEl.style.filter = hasCollision ? COLLISION_FILTER : "";
+        redEl.style.clipPath = "inset(100% 0 0 0)";
+        redEl.style.opacity = "0";
+      } else if (mode === "split" && splitY !== null) {
+        whiteEl.style.clipPath = `inset(0 0 calc(100% - ${splitY}px) 0)`;
+        whiteEl.style.opacity = "1";
+        whiteEl.style.filter = "";
+        redEl.style.clipPath = `inset(${splitY}px 0 0 0)`;
+        redEl.style.opacity = "1";
+      }
+    };
+
+    const refreshGeometryCache = () => {
+      const container = containerRef.current;
+      if (container) {
+        const r = container.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          logoRect = {
+            top: r.top,
+            bottom: r.bottom,
+            left: r.left,
+            right: r.right,
+          };
+        }
+      }
+
+      heroEl = document.getElementById("beranda");
+      heroHeight = heroEl ? heroEl.offsetHeight : 0;
+      collideEls = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-collide='true']")
+      );
+    };
 
     const evaluateContrast = () => {
-      // 1. If menu drawer is open, background is bright primary yellow -> always Red logo
+      rafId = 0;
+
+      // 1. Menu drawer open -> bright primary yellow backdrop -> always Red logo
       if (isMenuOpen) {
-        setLogoState((prev) =>
-          prev.mode === "all-red" ? prev : { mode: "all-red", splitY: null }
-        );
+        applyVisualState("all-red", null, false);
         return;
       }
 
-      const container = containerRef.current;
-      if (!container) {
-        animationFrameId = requestAnimationFrame(evaluateContrast);
-        return;
+      if (!logoRect) {
+        refreshGeometryCache();
+        if (!logoRect) return;
       }
 
-      const logoRect = container.getBoundingClientRect();
-      if (logoRect.width === 0 || logoRect.height === 0) {
-        animationFrameId = requestAnimationFrame(evaluateContrast);
-        return;
-      }
-
-      // 2. Check Hero Section seam transition (#beranda)
-      const hero = document.getElementById("beranda");
-      if (hero) {
-        const heroRect = hero.getBoundingClientRect();
-        // Entire logo inside Hero -> 100% white
-        if (heroRect.bottom >= logoRect.bottom) {
-          setLogoState((prev) =>
-            prev.mode === "all-white" && prev.splitY === null
-              ? prev
-              : { mode: "all-white", splitY: null }
-          );
+      // 2. Fast-path Hero seam check using cached heroHeight + window.scrollY (ZERO DOM reads!)
+      if (heroHeight > 0) {
+        const heroBottom = heroHeight - window.scrollY;
+        if (heroBottom >= logoRect.bottom) {
+          applyVisualState("all-white", null, false);
           return;
         }
-        // Crossing Hero bottom boundary -> horizontal split
-        if (
-          heroRect.bottom > logoRect.top &&
-          heroRect.bottom < logoRect.bottom
-        ) {
-          const splitY = Math.round(heroRect.bottom - logoRect.top);
-          setLogoState((prev) =>
-            prev.mode === "split" && prev.splitY === splitY
-              ? prev
-              : {
-                  mode: "split",
-                  splitY,
-                }
-          );
+        if (heroBottom > logoRect.top && heroBottom < logoRect.bottom) {
+          const splitY = Math.round(heroBottom - logoRect.top);
+          applyVisualState("split", splitY, false);
           return;
         }
       }
 
-      // 3. Scan specifically marked candidate collision elements with [data-collide="true"]
-      // Avoids getComputedStyle() layout thrashing during ScrollSmoother frames
-      const candidateElements = document.querySelectorAll<HTMLElement>("[data-collide='true']");
+      // 3. Below Hero: scan cached [data-collide='true'] elements (all reads before single write)
       let hasCollision = false;
-
-      for (let i = 0; i < candidateElements.length; i++) {
-        const el = candidateElements[i];
-
-        // Skip invisible or unrendered elements using inline style checks (no forced reflow)
+      for (let i = 0; i < collideEls.length; i++) {
+        const el = collideEls[i];
         if (
           el.style.display === "none" ||
           el.style.visibility === "hidden" ||
-          parseFloat(el.style.opacity || "1") < 0.15
+          (el.style.opacity !== "" && Number(el.style.opacity) < 0.15)
         ) {
           continue;
         }
@@ -115,66 +167,42 @@ export function SplitLogo({
       }
 
       if (hasCollision) {
-        // Colliding with text, red card, or photo -> WHITE logo
-        setLogoState((prev) =>
-          prev.mode === "all-white" && prev.splitY === null
-            ? prev
-            : { mode: "all-white", splitY: null }
-        );
+        applyVisualState("all-white", null, true);
       } else {
-        // Over pure cream background or yellow background -> RED logo
-        setLogoState((prev) =>
-          prev.mode === "all-red" && prev.splitY === null
-            ? prev
-            : { mode: "all-red", splitY: null }
-        );
+        applyVisualState("all-red", null, false);
       }
     };
 
-    const onScrollOrResize = () => {
-      cancelAnimationFrame(animationFrameId);
-      animationFrameId = requestAnimationFrame(evaluateContrast);
+    const scheduleEvaluate = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(evaluateContrast);
     };
 
-    window.addEventListener("scroll", onScrollOrResize, { passive: true });
-    window.addEventListener("rintik:scroll-update", onScrollOrResize, {
-      passive: true,
-    });
-    window.addEventListener("resize", onScrollOrResize, { passive: true });
+    const onResizeOrLayout = () => {
+      refreshGeometryCache();
+      scheduleEvaluate();
+    };
+
+    refreshGeometryCache();
     evaluateContrast();
 
+    window.addEventListener("scroll", scheduleEvaluate, { passive: true });
+    window.addEventListener("rintik:scroll-update", onResizeOrLayout, {
+      passive: true,
+    });
+    window.addEventListener("rintik:loader-dismissed", onResizeOrLayout, {
+      passive: true,
+    });
+    window.addEventListener("resize", onResizeOrLayout, { passive: true });
+
     return () => {
-      window.removeEventListener("scroll", onScrollOrResize);
-      window.removeEventListener("rintik:scroll-update", onScrollOrResize);
-      window.removeEventListener("resize", onScrollOrResize);
-      cancelAnimationFrame(animationFrameId);
+      window.removeEventListener("scroll", scheduleEvaluate);
+      window.removeEventListener("rintik:scroll-update", onResizeOrLayout);
+      window.removeEventListener("rintik:loader-dismissed", onResizeOrLayout);
+      window.removeEventListener("resize", onResizeOrLayout);
+      if (rafId) window.cancelAnimationFrame(rafId);
     };
   }, [isMenuOpen]);
-
-  // Compute CSS clip paths and opacity for both layers
-  let whiteClipPath = "none";
-  let redClipPath = "inset(100% 0 0 0)"; // completely clipped/hidden
-  let isWhiteOpaque = true;
-  let isRedOpaque = false;
-
-  if (isMenuOpen || logoState.mode === "all-red") {
-    whiteClipPath = "inset(0 0 100% 0)";
-    redClipPath = "none";
-    isWhiteOpaque = false;
-    isRedOpaque = true;
-  } else if (logoState.mode === "all-white") {
-    whiteClipPath = "none";
-    redClipPath = "inset(100% 0 0 0)";
-    isWhiteOpaque = true;
-    isRedOpaque = false;
-  } else if (logoState.mode === "split" && logoState.splitY !== null) {
-    // Top part over dark Hero: White logo visible from top down to splitY
-    whiteClipPath = `inset(0 0 calc(100% - ${logoState.splitY}px) 0)`;
-    // Bottom part over bright Cream: Red logo visible from splitY down to bottom
-    redClipPath = `inset(${logoState.splitY}px 0 0 0)`;
-    isWhiteOpaque = true;
-    isRedOpaque = true;
-  }
 
   return (
     <div
@@ -187,13 +215,14 @@ export function SplitLogo({
         aria-label="Logo RINTIK - Kembali ke Beranda"
         className="relative block w-full h-auto outline-none focus:outline-none focus-visible:outline-none select-none"
       >
-        {/* Layer 1: White Logo (for collisions with black text, red text, cards, dark sections) */}
+        {/* Layer 1: White Logo (over Hero & dark/red collision elements) */}
         <div
+          ref={whiteLayerRef}
           style={{
-            clipPath: whiteClipPath,
-            opacity: isWhiteOpaque ? 1 : 0,
+            clipPath: isMenuOpen ? "inset(0 0 100% 0)" : "none",
+            opacity: isMenuOpen ? 0 : 1,
           }}
-          className="relative w-full h-auto flex items-center transition-opacity duration-150 will-change-[clip-path,opacity]"
+          className="relative w-full h-auto flex items-center transition-opacity duration-150"
         >
           <Image
             src="/img/LOGO/white.png"
@@ -205,13 +234,14 @@ export function SplitLogo({
           />
         </div>
 
-        {/* Layer 2: Red Logo (for clean cream & yellow backgrounds) */}
+        {/* Layer 2: Red Logo (over cream & primary yellow backgrounds) */}
         <div
+          ref={redLayerRef}
           style={{
-            clipPath: redClipPath,
-            opacity: isRedOpaque ? 1 : 0,
+            clipPath: isMenuOpen ? "none" : "inset(100% 0 0 0)",
+            opacity: isMenuOpen ? 1 : 0,
           }}
-          className="absolute inset-0 w-full h-auto flex items-center transition-opacity duration-150 will-change-[clip-path,opacity]"
+          className="absolute inset-0 w-full h-auto flex items-center transition-opacity duration-150"
           aria-hidden="true"
         >
           <Image

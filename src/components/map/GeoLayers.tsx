@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import type { FeatureCollection, Feature, Geometry, Point } from "geojson";
-import { useMapLibre } from "./MapLibreCore";
+import { useMapCore } from "./MapCore";
 import {
   registerMapLibrePinSprites,
   SCHOOL_SPRITE_ID,
@@ -35,7 +35,7 @@ export const SEKOLAH_LAYER_ID = "rintik-sekolah-pins-layer";
 
 const EMPTY_FC: FeatureCollection = { type: "FeatureCollection", features: [] };
 
-export interface MapGeoJSONLayersProps {
+export interface GeoLayersProps {
   showWilayah?: boolean;
   showJalan?: boolean;
   showPermukiman?: boolean;
@@ -142,7 +142,7 @@ async function fetchGeoJson(url: string, fallbackUrl?: string): Promise<FeatureC
  * 4. Poligon Area Permukiman (lazy-load saat toggle aktif)
  * 5. Titik Fasilitas Sekolah / Kampus (WebGL Sprite Layer + Popup)
  */
-export function MapGeoJSONLayers({
+export function GeoLayers({
   showWilayah = true,
   showJalan = false,
   showPermukiman = false,
@@ -155,8 +155,8 @@ export function MapGeoJSONLayers({
   bufferCenter,
   bufferRadiusMeters,
   onlyShowSekolahInBuffer = false,
-}: MapGeoJSONLayersProps) {
-  const { map, isStyleReady, styleRevision, getFirstSymbolLayerId } = useMapLibre();
+}: GeoLayersProps) {
+  const { map, isStyleReady, styleRevision, getFirstSymbolLayerId } = useMapCore();
 
   const [wilayahData, setWilayahData] = useState<FeatureCollection | null>(null);
   const [jalanData, setJalanData] = useState<FeatureCollection | null>(null);
@@ -657,4 +657,4 @@ export function MapGeoJSONLayers({
   return null;
 }
 
-export default MapGeoJSONLayers;
+export default GeoLayers;

@@ -2,17 +2,17 @@
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import type * as maplibregl from "maplibre-gl";
-import MapLibreCore, {
+import MapCore, {
   BOGOR_COORDINATES,
   type OpenFreeMapStyleType,
-} from "./MapLibreCore";
-import MapGeoJSONLayers from "./MapGeoJSONLayers";
-import MapLibrePinLayer from "./MapLibrePinLayer";
+} from "./MapCore";
+import GeoLayers from "./GeoLayers";
+import PinLayer from "./PinLayer";
 import {
-  MapLibreCandidateMarker,
-  MapLibreCircle,
-  MapLibreUserMarker,
-} from "./MapLibreOverlays";
+  MapCandidateMarker,
+  MapCircle,
+  MapUserMarker,
+} from "./Overlays";
 import { MapRoutingService } from "./MapRoutingService";
 import { loadMasterUmkm, isKoordinatKelurahan } from "@/lib/umkmData";
 import {
@@ -24,12 +24,12 @@ import {
   type JalanLine,
   type SekolahPoint,
 } from "@/lib/proximity";
-import type { UmkmItem } from "./MapPengunjungUI";
-import MapCalonUsahaUI, {
+import type { UmkmItem } from "./PengunjungUI";
+import CalonUsahaUI, {
   type AnalysisResultData,
-} from "./MapCalonUsahaUI";
+} from "./CalonUsahaUI";
 
-export function MapCalonUsaha() {
+export function CalonUsaha() {
   const mapRef = useRef<maplibregl.Map | null>(null);
 
   // Master UMKM list untuk fallback analisis jika API backend terkendala
@@ -284,6 +284,9 @@ export function MapCalonUsaha() {
       setCurrentStep(3);
       setGuardrailWarning(null);
       setIsResultPanelOpen(true);
+      if (typeof window !== "undefined" && window.innerWidth < 1024) {
+        setIsLeftPanelOpen(false);
+      }
       setSelectedCompetitor(null);
       setCompetitorSidebarState("LIST");
 
@@ -344,6 +347,9 @@ export function MapCalonUsaha() {
       setSelectedCompetitor(enriched);
       setCompetitorSidebarState("DETAIL");
       setIsLeftPanelOpen(true);
+      if (typeof window !== "undefined" && window.innerWidth < 1024) {
+        setIsResultPanelOpen(false);
+      }
 
       if (mapRef.current) {
         mapRef.current.easeTo({
@@ -445,7 +451,7 @@ export function MapCalonUsaha() {
   return (
     <div className="relative w-full h-[100dvh] overflow-hidden bg-[var(--color-bg)]">
       {/* MAP MAPLIBRE WEBGL CANVAS */}
-      <MapLibreCore
+      <MapCore
         center={BOGOR_COORDINATES.center}
         zoom={BOGOR_COORDINATES.defaultZoom}
         basemapStyle={basemapStyle}
@@ -456,7 +462,7 @@ export function MapCalonUsaha() {
         onMapClick={handleMapClick}
       >
         {/* Layer Batas Wilayah Administrasi & Layer Pendukung (Sekolah & Kampus masuk di dalam buffer saja) */}
-        <MapGeoJSONLayers
+        <GeoLayers
           showWilayah={showWilayah}
           showJalan={showJalan}
           showSekolah={showSekolah}
@@ -468,7 +474,7 @@ export function MapCalonUsaha() {
 
         {/* Lingkaran Buffer Analisis (Oranye Putus-putus Sesuai DESIGN.md) */}
         {candidatePoint && (
-          <MapLibreCircle
+          <MapCircle
             id="candidate-buffer"
             center={[candidatePoint.lat, candidatePoint.lng]}
             radius={radiusMeters}
@@ -482,7 +488,7 @@ export function MapCalonUsaha() {
 
         {/* Pin Titik Kandidat (dapat digeser untuk meninjau/mengubah posisi) */}
         {candidatePoint && (
-          <MapLibreCandidateMarker
+          <MapCandidateMarker
             position={[candidatePoint.lat, candidatePoint.lng]}
             draggable={true}
             onDragEnd={handleCandidateDragEnd}
@@ -492,21 +498,21 @@ export function MapCalonUsaha() {
 
         {/* Marker Titik Pengguna (Titik Biru dengan Pulse Halo - Serasi Map Pengunjung) */}
         {hasUserLocation && (
-          <MapLibreUserMarker position={[userCoords.lat, userCoords.lng]} />
+          <MapUserMarker position={[userCoords.lat, userCoords.lng]} />
         )}
 
         {/* Pin Seluruh Titik UMKM / UMKM Sejenis di atas WebGL GPU Sprite Layer */}
-        <MapLibrePinLayer
+        <PinLayer
           pins={activeUmkmPins}
           variant="competitor"
           categoryOverride={selectedCategory}
           selectedId={selectedCompetitor?.id_umkm}
           onSelectPin={handleSelectCompetitor}
         />
-      </MapLibreCore>
+      </MapCore>
 
       {/* FLOATING UI CONTROLS & WIZARD */}
-      <MapCalonUsahaUI
+      <CalonUsahaUI
         currentStep={currentStep}
         selectedCategory={selectedCategory}
         onSelectCategory={handleSelectCategory}
@@ -521,12 +527,28 @@ export function MapCalonUsaha() {
         onToggleCategoryModal={() => setIsCategoryModalOpen((prev) => !prev)}
         onSetCategoryModalOpen={setIsCategoryModalOpen}
         isResultPanelOpen={isResultPanelOpen}
-        onToggleResultPanel={() => setIsResultPanelOpen((prev) => !prev)}
+        onToggleResultPanel={() => {
+          setIsResultPanelOpen((prev) => {
+            const next = !prev;
+            if (next && typeof window !== "undefined" && window.innerWidth < 1024) {
+              setIsLeftPanelOpen(false);
+            }
+            return next;
+          });
+        }}
         onResetParameters={handleResetParameters}
         onRecenterUser={handleRecenterUser}
         onRecenterBogor={handleRecenterBogor}
         isLeftPanelOpen={isLeftPanelOpen}
-        onToggleLeftPanel={() => setIsLeftPanelOpen((prev) => !prev)}
+        onToggleLeftPanel={() => {
+          setIsLeftPanelOpen((prev) => {
+            const next = !prev;
+            if (next && typeof window !== "undefined" && window.innerWidth < 1024) {
+              setIsResultPanelOpen(false);
+            }
+            return next;
+          });
+        }}
         competitorSidebarState={competitorSidebarState}
         onSetCompetitorSidebarState={setCompetitorSidebarState}
         selectedCompetitor={selectedCompetitor}
@@ -556,4 +578,4 @@ export function MapCalonUsaha() {
   );
 }
 
-export default MapCalonUsaha;
+export default CalonUsaha;

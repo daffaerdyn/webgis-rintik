@@ -17,15 +17,15 @@ const MENU_ITEMS: MenuItem[] = [
   { id: "fungsi", label: "FUNGSI", href: "#fungsi" },
 ];
 
-interface LandingNavbarProps {
+interface NavbarProps {
   isOpen?: boolean;
   setIsOpen?: (isOpen: boolean | ((prev: boolean) => boolean)) => void;
 }
 
-export function LandingNavbar({
+export function Navbar({
   isOpen: controlledIsOpen,
   setIsOpen: controlledSetIsOpen,
-}: LandingNavbarProps) {
+}: NavbarProps) {
   const [internalIsOpen, setInternalIsOpen] = useState(false);
   const [hoveredMenu, setHoveredMenu] = useState<string | null>(null);
 
@@ -96,13 +96,13 @@ export function LandingNavbar({
       {/* Top Fixed Header Bar (z-[60]: ALWAYS on top of yellow drawer)   */}
       {/* Positioned comfortably below top border with ample breathing room */}
       {/* ============================================================== */}
-      <header className="fixed top-0 left-0 w-full z-[60] px-5 sm:px-8 md:px-12 lg:px-24 pt-5 sm:pt-7 md:pt-8 lg:pt-9 pt-[max(1.25rem,env(safe-area-inset-top))] pointer-events-none">
-        <div className="w-full flex items-center justify-between">
+      <header className="fixed top-0 left-0 w-full z-[60] px-5 sm:px-7 md:px-10 lg:px-14 xl:px-16 pt-4 sm:pt-5 md:pt-5 lg:pt-6 pt-[max(1rem,env(safe-area-inset-top))] pointer-events-none">
+        <div className="w-full max-w-[1200px] mx-auto flex items-center justify-between">
           {/* Persistent Split-Color Logo: strict locked size and position */}
           <SplitLogo
             isMenuOpen={isOpen}
             onLogoClick={closeMenu}
-            className="w-28 sm:w-32 md:w-36"
+            className="w-24 sm:w-26 md:w-28 lg:w-[116px]"
           />
 
           {/* Toggle / Close Button: wrapper box rotates +90deg on hover, -90deg back on leave */}
@@ -111,25 +111,25 @@ export function LandingNavbar({
             onClick={toggleMenu}
             aria-expanded={isOpen}
             aria-label={isOpen ? "Tutup Menu Navigasi" : "Buka Menu Navigasi"}
-            className={`w-11 h-11 sm:w-11 sm:h-11 rounded-lg flex items-center justify-center shadow-md cursor-pointer pointer-events-auto transition-transform duration-400 ease-[cubic-bezier(0.16,1,0.3,1)] hover:rotate-90 active:scale-95 focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 ${
+            className={`w-10 h-10 rounded-lg flex items-center justify-center shadow-md cursor-pointer pointer-events-auto transition-transform duration-400 ease-[cubic-bezier(0.16,1,0.3,1)] hover:rotate-90 active:scale-95 focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 ${
               isOpen
                 ? "bg-secondary border border-secondary shadow-secondary/30"
                 : "bg-primary border border-secondary/20 shadow-black/20 hover:brightness-105"
             }`}
           >
             {/* Smart Morphing Icon (2 bold lines <-> X) without internal hover rotation */}
-            <div className="relative w-5 h-5 flex items-center justify-center pointer-events-none">
-              {/* Top Line (bold h-[3px]) */}
+            <div className="relative w-4.5 h-4.5 flex items-center justify-center pointer-events-none">
+              {/* Top Line (bold h-[2.5px]) */}
               <span
-                className={`absolute h-[3px] w-4.5 rounded-full transition-all duration-300 ease-in-out ${
+                className={`absolute h-[2.5px] w-4 rounded-full transition-[transform,background-color] duration-300 ease-in-out ${
                   isOpen
                     ? "bg-primary translate-y-0 rotate-45"
                     : "bg-secondary -translate-y-1.5 rotate-0"
                 }`}
               />
-              {/* Bottom Line (bold h-[3px]) */}
+              {/* Bottom Line (bold h-[2.5px]) */}
               <span
-                className={`absolute h-[3px] w-4.5 rounded-full transition-all duration-300 ease-in-out ${
+                className={`absolute h-[2.5px] w-4 rounded-full transition-[transform,background-color] duration-300 ease-in-out ${
                   isOpen
                     ? "bg-primary translate-y-0 -rotate-45"
                     : "bg-secondary translate-y-1.5 rotate-0"
@@ -169,15 +169,15 @@ export function LandingNavbar({
                 ease: [0.65, 0, 1, 0.4], // Setengah waktu lambat dulu, lalu setengah waktu berikutnya melesat cepat
               }}
               style={{ willChange: "transform" }}
-              className="fixed top-0 left-0 w-full max-h-[85dvh] overflow-y-auto bg-primary z-50 shadow-2xl flex flex-col px-5 pt-5 pb-9 sm:px-8 sm:pt-7 sm:pb-10 md:px-12 md:pt-8 md:pb-12 lg:px-24 lg:pt-9 lg:pb-12 border-b-2 border-secondary/20 pt-[max(1.25rem,env(safe-area-inset-top))]"
+              className="fixed top-0 left-0 w-full max-h-[85dvh] overflow-y-auto bg-primary z-50 shadow-2xl flex flex-col px-5 pt-4 pb-7 sm:px-7 sm:pt-5 sm:pb-8 md:px-10 md:pt-5 md:pb-9 lg:px-14 xl:px-16 lg:pt-6 lg:pb-10 border-b-2 border-secondary/20 pt-[max(1rem,env(safe-area-inset-top))]"
             >
               {/* Top Header Spacer Row inside Drawer (matches fixed Header height so red line aligns) */}
               <div
-                className="w-full flex items-center justify-between h-11 shrink-0 pointer-events-none"
+                className="w-full max-w-[1200px] mx-auto flex items-center justify-between h-10 shrink-0 pointer-events-none"
                 aria-hidden="true"
               >
-                <div className="w-28 sm:w-32 md:w-36 h-full" />
-                <div className="w-11 h-11" />
+                <div className="w-24 sm:w-26 md:w-28 lg:w-[116px] h-full" />
+                <div className="w-10 h-10" />
               </div>
 
               {/* Center Navigation Links: Balanced vertical rhythm without excess bottom margin */}
@@ -187,21 +187,21 @@ export function LandingNavbar({
                 initial="closed"
                 animate="open"
                 exit="closed"
-                className="flex flex-col items-center justify-center gap-2.5 sm:gap-3 md:gap-4 pt-1"
+                className="flex flex-col items-center justify-center gap-2 sm:gap-2.5 md:gap-3 pt-1"
               >
                 {MENU_ITEMS.map((item) => {
                   const isHovered = hoveredMenu === item.id;
                   const isOtherHovered = hoveredMenu !== null && !isHovered;
 
                   return (
-                    <div key={item.id} className="overflow-hidden py-1 px-4">
+                    <div key={item.id} className="overflow-hidden py-0.5 px-4">
                       <motion.div variants={maskItemVariants}>
                         <a
                           href={item.href}
                           onClick={(e) => handleNavClick(e, item.href)}
                           onMouseEnter={() => setHoveredMenu(item.id)}
                           onMouseLeave={() => setHoveredMenu(null)}
-                          className={`group relative select-none text-2xl sm:text-3xl font-extrabold tracking-wider text-center focus-visible:outline-2 focus-visible:outline-secondary rounded-md transition-[color,opacity,transform] duration-300 py-1.5 px-6 min-h-[44px] flex items-center justify-center ${
+                          className={`group relative select-none text-xl sm:text-2xl lg:text-[1.5rem] font-semibold tracking-wide text-center focus-visible:outline-2 focus-visible:outline-secondary rounded-md transition-[color,opacity,transform] duration-300 py-1 px-5 min-h-[44px] flex items-center justify-center ${
                             isHovered
                               ? "text-black opacity-100 scale-[1.03]"
                               : isOtherHovered

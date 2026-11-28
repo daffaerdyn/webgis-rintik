@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import { Volume2, VolumeX } from "lucide-react";
+import { getValidReturnSection } from "./scrollNavigation";
 
-export function InitialLoader() {
+export function Loader() {
   const [isDismissed, setIsDismissed] = useState(false);
   const [isFadingOut, setIsFadingOut] = useState(false);
   // Default audio aktif (bersuara)
@@ -47,6 +48,18 @@ export function InitialLoader() {
   }, [isAudioMuted]);
 
   useEffect(() => {
+    // Skip intro loader immediately when returning directly to a landing section from a map
+    const params = new URLSearchParams(window.location.search);
+    if (getValidReturnSection(params.get("section"))) {
+      finishedRef.current = true;
+      document.body.style.overflow = "";
+      queueMicrotask(() => {
+        setIsDismissed(true);
+        window.dispatchEvent(new Event("rintik:loader-dismissed"));
+      });
+      return;
+    }
+
     // Kunci scroll halaman saat loader sedang aktif
     document.body.style.overflow = "hidden";
 
@@ -124,7 +137,7 @@ export function InitialLoader() {
     >
       {/* Frame video dengan penskalaan proporsional optimal (besar & proporsional di mobile) */}
       <div
-        className={`flex items-center justify-center w-full max-w-full sm:max-w-xl md:max-w-2xl lg:max-w-3xl xl:max-w-4xl px-2 sm:px-4 transition-all duration-500 ease-out motion-reduce:transition-none ${
+        className={`flex items-center justify-center w-full max-w-full sm:max-w-lg md:max-w-xl lg:max-w-2xl px-2 sm:px-4 transition-[transform,opacity] duration-500 ease-out motion-reduce:transition-none ${
           isFadingOut ? "scale-100 opacity-0" : "scale-100 opacity-100"
         }`}
       >
@@ -136,12 +149,12 @@ export function InitialLoader() {
           preload="auto"
           onEnded={dismissLoader}
           onError={dismissLoader}
-          className="w-full h-auto aspect-video object-contain pointer-events-none select-none scale-[2.7] sm:scale-130 md:scale-125 lg:scale-115 transition-transform duration-500 ease-out"
+          className="w-full h-auto aspect-video object-contain pointer-events-none select-none scale-[2.7] sm:scale-125 md:scale-115 lg:scale-105 transition-transform duration-500 ease-out"
         />
       </div>
 
       {/* Kontrol Audio & Tombol Lewatkan di sudut kanan bawah */}
-      <div className="absolute bottom-6 right-6 z-20 flex flex-col items-center gap-2">
+      <div className="absolute bottom-5 right-5 z-20 flex flex-col items-center gap-2">
         {/* Tombol Ikon Speaker Kecil untuk toggle suara */}
         <button
           type="button"
@@ -151,7 +164,7 @@ export function InitialLoader() {
           }}
           aria-label={isAudioMuted ? "Aktifkan suara latar" : "Nonaktifkan suara latar"}
           title={isAudioMuted ? "Aktifkan suara" : "Nonaktifkan suara"}
-          className="w-9 h-9 rounded-full flex items-center justify-center text-stone-700 bg-white/90 hover:bg-white hover:text-stone-950 border border-stone-200/90 shadow-md backdrop-blur-md transition-all duration-200 active:scale-95 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none cursor-pointer"
+          className="w-9 h-9 rounded-full flex items-center justify-center text-stone-700 bg-white/90 hover:bg-white hover:text-stone-950 border border-stone-200/90 shadow-md backdrop-blur-md transition-[color,background-color,transform] duration-200 active:scale-95 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none cursor-pointer"
         >
           {isAudioMuted ? (
             <VolumeX className="w-4 h-4 text-stone-400" aria-hidden="true" />
@@ -168,7 +181,7 @@ export function InitialLoader() {
             dismissLoader();
           }}
           aria-label="Lewatkan animasi pengenalan RINTIK"
-          className="px-4 py-1.5 rounded-full text-xs font-medium text-stone-600 bg-white/80 hover:bg-white hover:text-stone-900 border border-stone-200 shadow-sm backdrop-blur-sm transition-all duration-200 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none cursor-pointer"
+          className="px-3.5 py-1.5 rounded-full text-xs font-medium text-stone-600 bg-white/80 hover:bg-white hover:text-stone-900 border border-stone-200 shadow-sm backdrop-blur-sm transition-[color,background-color,transform] duration-200 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none cursor-pointer"
         >
           Lewatkan
         </button>

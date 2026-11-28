@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import CalonUsahaClient from "./CalonUsahaClient";
+import Client from "./Client";
 
 export const metadata: Metadata = {
   title: "Peta Analisis Lokasi Calon Usaha | RINTIK WebGIS Kota Bogor",
@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 export default function CalonUsahaPage() {
   return (
     <main className="w-full h-[100dvh] overflow-hidden">
-      <CalonUsahaClient />
+      <Client />
     </main>
   );
 }

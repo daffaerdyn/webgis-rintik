@@ -4,7 +4,7 @@ import React, { useState, useRef, useEffect, useCallback, useId } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown } from "lucide-react";
 
-export interface ModernSelectOption<T extends string = string> {
+export interface SelectOption<T extends string = string> {
   value: T;
   triggerLabel?: string;
   label: string;
@@ -19,10 +19,10 @@ export interface ModernSelectOption<T extends string = string> {
   dotColor?: string;
 }
 
-export interface ModernSelectProps<T extends string = string> {
+export interface SelectProps<T extends string = string> {
   value: T;
   onChange: (value: T) => void;
-  options: readonly ModernSelectOption<T>[];
+  options: readonly SelectOption<T>[];
   leadingIcon?: React.ReactNode;
   menuTitle?: string;
   menuFooterNote?: string;
@@ -56,7 +56,7 @@ interface MenuCoords {
  * Dropdown modern berbasis Portal dengan satu lapisan permukaan bersih tanpa kotak di dalam kotak,
  * posisi adaptif, scrollbar tipis bertema, dan navigasi keyboard penuh.
  */
-export function ModernSelect<T extends string = string>({
+export function Select<T extends string = string>({
   value,
   onChange,
   options,
@@ -76,7 +76,7 @@ export function ModernSelect<T extends string = string>({
   onOpenChange,
   triggerClassName,
   divideFirstOption = false,
-}: ModernSelectProps<T>) {
+}: SelectProps<T>) {
   const [internalOpen, setInternalOpen] = useState(false);
   const [coords, setCoords] = useState<MenuCoords | null>(null);
   const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
@@ -457,4 +457,4 @@ export function ModernSelect<T extends string = string>({
   );
 }
 
-export default ModernSelect;
+export default Select;

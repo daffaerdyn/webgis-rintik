@@ -54,22 +54,22 @@ function ensureMapLibreRuntime() {
   }
 }
 
-export interface MapLibreContextValue {
+export interface MapCoreContextValue {
   map: maplibregl.Map | null;
   isStyleReady: boolean;
   styleRevision: number;
   getFirstSymbolLayerId: () => string | undefined;
 }
 
-const MapLibreContext = createContext<MapLibreContextValue>({
+const MapCoreContext = createContext<MapCoreContextValue>({
   map: null,
   isStyleReady: false,
   styleRevision: 0,
   getFirstSymbolLayerId: () => undefined,
 });
 
-export function useMapLibre(): MapLibreContextValue {
-  return useContext(MapLibreContext);
+export function useMapCore(): MapCoreContextValue {
+  return useContext(MapCoreContext);
 }
 
 /**
@@ -156,7 +156,7 @@ function syncOvertureBuildingsLayer(map: maplibregl.Map, showBuildings: boolean)
   }
 }
 
-export interface MapLibreCoreProps {
+export interface MapCoreProps {
   center?: [number, number];
   zoom?: number;
   minZoom?: number;
@@ -175,7 +175,7 @@ export interface MapLibreCoreProps {
  * Komponen Inti MapLibre GL JS (WebGL 60fps + OpenFreeMap + Overture Maps Kota Bogor).
  * Dirancang seringan mungkin: tanpa rotasi/pitch 3D berat, zero overdraw bangunan, dan cache tile lokal.
  */
-export function MapLibreCore({
+export function MapCore({
   center = BOGOR_COORDINATES.center,
   zoom = BOGOR_COORDINATES.defaultZoom,
   minZoom = BOGOR_COORDINATES.minZoom,
@@ -188,7 +188,7 @@ export function MapLibreCore({
   onMapReady,
   onMapClick,
   scrollWheelZoom = true,
-}: MapLibreCoreProps) {
+}: MapCoreProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const [mapInstance, setMapInstance] = useState<maplibregl.Map | null>(null);
@@ -311,7 +311,7 @@ export function MapLibreCore({
     syncOvertureBuildingsLayer(map, showOvertureBuildings);
   }, [showOvertureBuildings, isStyleReady, styleRevision]);
 
-  const contextValue: MapLibreContextValue = {
+  const contextValue: MapCoreContextValue = {
     map: mapInstance,
     isStyleReady,
     styleRevision,
@@ -319,13 +319,13 @@ export function MapLibreCore({
   };
 
   return (
-    <MapLibreContext.Provider value={contextValue}>
+    <MapCoreContext.Provider value={contextValue}>
       <div className={`relative ${className}`} style={style}>
         <div ref={containerRef} className="w-full h-full z-0" />
         {children}
       </div>
-    </MapLibreContext.Provider>
+    </MapCoreContext.Provider>
   );
 }
 
-export default MapLibreCore;
+export default MapCore;

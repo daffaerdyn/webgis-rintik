@@ -2,7 +2,7 @@
 
 import React from "react";
 import { Info, Star } from "lucide-react";
-import type { UmkmItem } from "./MapPengunjungUI";
+import type { UmkmItem } from "./PengunjungUI";
 import { DATA_TIDAK_TERSEDIA, formatSumber, isKoordinatKelurahan, isKoordinatRuasJalan } from "@/lib/umkmData";
 
 /**
@@ -14,9 +14,9 @@ function Field({ label, value, mono = false }: { label: string; value?: string |
   const empty = !value;
   return (
     <div>
-      <span className="font-bold text-[var(--ink-muted)] text-xs sm:text-sm block">{label}</span>
+      <span className="font-bold text-[var(--ink-muted)] text-[11px] block">{label}</span>
       <p
-        className={`mt-0.5 text-xs sm:text-sm leading-relaxed ${
+        className={`mt-0.5 text-xs leading-relaxed ${
           empty ? "text-[var(--ink-muted)] italic" : "text-[var(--ink-secondary)]"
         } ${mono && !empty ? "font-mono" : ""}`}
       >
@@ -29,9 +29,9 @@ function Field({ label, value, mono = false }: { label: string; value?: string |
 /** Baris ringkas rating · harga di bawah judul. */
 export function UmkmRatingHarga({ umkm }: { umkm: UmkmItem }) {
   return (
-    <div className="flex items-center gap-2 mt-1.5 text-xs sm:text-sm text-[var(--ink-muted)]">
+    <div className="flex items-center gap-1.5 mt-1 text-xs text-[var(--ink-muted)]">
       <span className="font-semibold flex items-center gap-1 text-[var(--ink-primary)]">
-        <Star className="w-4 h-4 fill-[var(--brand-orange)] text-[var(--brand-orange)]" />
+        <Star className="w-3.5 h-3.5 fill-[var(--brand-orange)] text-[var(--brand-orange)]" />
         <span>{umkm.rating != null ? umkm.rating.toFixed(1) : "Rating tidak tersedia"}</span>
       </span>
       <span>·</span>
@@ -40,14 +40,14 @@ export function UmkmRatingHarga({ umkm }: { umkm: UmkmItem }) {
   );
 }
 
-export default function UmkmDetailFields({ umkm }: { umkm: UmkmItem }) {
+export default function UmkmDetail({ umkm }: { umkm: UmkmItem }) {
   const wilayah = [umkm.kelurahan, umkm.kecamatan].filter(Boolean).join(", ");
   const ruasJalanLevel = isKoordinatRuasJalan(umkm.source);
   const kelurahanLevel = isKoordinatKelurahan(umkm.source);
 
   return (
     <>
-      <div className="space-y-3.5 text-sm">
+      <div className="space-y-2.5 text-xs">
         <Field label="Deskripsi Produk" value={umkm.deskripsi_produk} />
         <Field label="Alamat" value={umkm.alamat} />
         <Field label="Kelurahan / Kecamatan" value={wilayah || null} />
@@ -59,8 +59,8 @@ export default function UmkmDetailFields({ umkm }: { umkm: UmkmItem }) {
         <Field label="Sumber Data" value={umkm.source ? formatSumber(umkm.source) : null} />
       </div>
 
-      <div className="p-3 rounded-xl bg-[var(--color-bg)] border border-[var(--color-primary)] text-[var(--ink-primary)] text-xs sm:text-sm flex gap-2.5">
-        <Info className="w-4 h-4 text-[var(--brand-orange)] shrink-0 mt-0.5" />
+      <div className="p-2.5 rounded-xl bg-[var(--color-bg)] border border-[var(--color-primary)] text-[var(--ink-primary)] text-[11px] leading-snug flex gap-2">
+        <Info className="w-3.5 h-3.5 text-[var(--brand-orange)] shrink-0 mt-0.5" />
         <span>
           {ruasJalanLevel
             ? "Koordinat UMKM ini diperbaiki ke ruas jalan sesuai alamat, bukan titik presisi gerai. Jarak bersifat perkiraan."

@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import * as maplibregl from "maplibre-gl";
 import type { Feature, LineString, Polygon } from "geojson";
-import { useMapLibre } from "./MapLibreCore";
+import { useMapCore } from "./MapCore";
 import { CANDIDATE_PIN_HTML, USER_DOT_PIN_HTML } from "./MapCustomPins";
 
 /**
@@ -46,7 +46,7 @@ function buildGeodesicCircleGeoJSON(
   };
 }
 
-export interface MapLibreCircleProps {
+export interface MapCircleProps {
   id?: string;
   center: [number, number]; // [lat, lng]
   radius: number; // meter
@@ -60,7 +60,7 @@ export interface MapLibreCircleProps {
 /**
  * Lingkaran Buffer/Radius Geodesik berbasis GPU MapLibre (0ms update saat slider digeser).
  */
-export const MapLibreCircle = React.memo(function MapLibreCircle({
+export const MapCircle = React.memo(function MapCircle({
   id = "default",
   center,
   radius,
@@ -69,8 +69,8 @@ export const MapLibreCircle = React.memo(function MapLibreCircle({
   dashArray = [3, 3],
   fillColor,
   fillOpacity = 0.12,
-}: MapLibreCircleProps) {
-  const { map, isStyleReady, styleRevision } = useMapLibre();
+}: MapCircleProps) {
+  const { map, isStyleReady, styleRevision } = useMapCore();
   const sourceId = `rintik-circle-src-${id}`;
   const fillLayerId = `rintik-circle-fill-${id}`;
   const lineLayerId = `rintik-circle-line-${id}`;
@@ -158,17 +158,17 @@ export const MapLibreCircle = React.memo(function MapLibreCircle({
   return null;
 });
 
-export interface MapLibreUserMarkerProps {
+export interface MapUserMarkerProps {
   position: [number, number]; // [lat, lng]
 }
 
 /**
  * Marker Titik Biru Lokasi Pengguna.
  */
-export const MapLibreUserMarker = React.memo(function MapLibreUserMarker({
+export const MapUserMarker = React.memo(function MapUserMarker({
   position,
-}: MapLibreUserMarkerProps) {
-  const { map, styleRevision } = useMapLibre();
+}: MapUserMarkerProps) {
+  const { map, styleRevision } = useMapCore();
   const markerRef = useRef<maplibregl.Marker | null>(null);
 
   useEffect(() => {
@@ -198,7 +198,7 @@ export const MapLibreUserMarker = React.memo(function MapLibreUserMarker({
   return null;
 });
 
-export interface MapLibreCandidateMarkerProps {
+export interface MapCandidateMarkerProps {
   position: [number, number]; // [lat, lng]
   draggable?: boolean;
   title?: string;
@@ -209,13 +209,13 @@ export interface MapLibreCandidateMarkerProps {
  * Marker Titik Kandidat Usaha (Amber Store Pin) yang dapat digeser (draggable).
  * Jika onDragEnd mengembalikan `false`, marker otomatis kembali ke posisi valid terakhir.
  */
-export const MapLibreCandidateMarker = React.memo(function MapLibreCandidateMarker({
+export const MapCandidateMarker = React.memo(function MapCandidateMarker({
   position,
   draggable = true,
   title = "Geser untuk memindahkan titik kandidat",
   onDragEnd,
-}: MapLibreCandidateMarkerProps) {
-  const { map, styleRevision } = useMapLibre();
+}: MapCandidateMarkerProps) {
+  const { map, styleRevision } = useMapCore();
   const markerRef = useRef<maplibregl.Marker | null>(null);
   const positionRef = useRef(position);
   const onDragEndRef = useRef(onDragEnd);
@@ -269,7 +269,7 @@ export const MapLibreCandidateMarker = React.memo(function MapLibreCandidateMark
   return null;
 });
 
-export interface MapLibreRouteLayerProps {
+export interface MapRouteLayerProps {
   coordinates: [number, number][]; // [lat, lng][] dari OSRM service
   isFallback?: boolean;
 }
@@ -281,11 +281,11 @@ const ROUTE_LAYER_ID = "rintik-route-line";
 /**
  * Layer Garis Rute Navigasi OSRM berbasis GPU MapLibre (#C62828 dengan casing putih).
  */
-export const MapLibreRouteLayer = React.memo(function MapLibreRouteLayer({
+export const MapRouteLayer = React.memo(function MapRouteLayer({
   coordinates,
   isFallback = false,
-}: MapLibreRouteLayerProps) {
-  const { map, isStyleReady, styleRevision } = useMapLibre();
+}: MapRouteLayerProps) {
+  const { map, isStyleReady, styleRevision } = useMapCore();
   const isFallbackRef = useRef(isFallback);
 
   const geojson = useMemo<Feature<LineString>>(

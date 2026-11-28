@@ -126,7 +126,6 @@
 
 html, body {
   overflow-x: clip;
-  -webkit-overflow-scrolling: touch;
   background-color: var(--color-bg);
   color: var(--ink-primary);
   font-family: var(--font-sans);

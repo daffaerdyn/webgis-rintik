@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { LandingNavbar } from "@/components/landing/LandingNavbar";
-import { LandingSmoothScroll } from "@/components/landing/LandingSmoothScroll";
-import { HeroSection } from "@/components/landing/HeroSection";
-import { StoryStageWrapper } from "@/components/landing/StoryStageWrapper";
-import { ResearchStepsSection } from "@/components/landing/ResearchStepsSection";
+import { Navbar } from "@/components/landing/Navbar";
+import { SmoothScroll } from "@/components/landing/SmoothScroll";
+import { Hero } from "@/components/landing/Hero";
+import { StoryWrapper } from "@/components/landing/StoryWrapper";
+import { StepsFooter } from "@/components/landing/StepsFooter";
 
 export default function HomePage() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -15,7 +15,7 @@ export default function HomePage() {
   return (
     <div className="relative min-h-svh w-full bg-bg-cream text-stone-900 selection:bg-primary selection:text-black">
       {/* Top Fixed Floating Navigation and Drawer (outside #smooth-wrapper) */}
-      <LandingNavbar isOpen={isMenuOpen} setIsOpen={setIsMenuOpen} />
+      <Navbar isOpen={isMenuOpen} setIsOpen={setIsMenuOpen} />
 
       {/* Fixed Viewport Host Layers (outside #smooth-wrapper so fixed positioning stays locked) */}
       <div
@@ -26,23 +26,23 @@ export default function HomePage() {
       />
       <div ref={setOverlayHost} id="landing-fixed-overlays" />
 
-      {/* GSAP ScrollSmoother Container */}
-      <LandingSmoothScroll>
+      {/* Native Compositor Scroll Container (zero JS scroll hijacking) */}
+      <SmoothScroll>
         {/* Main Landing Page 8-Stage Choreography Flow */}
         <main className="w-full relative">
           {/* Stage 1: Hero Section with Logo & Menu Option inside Container */}
-          <HeroSection
+          <Hero
             isMenuOpen={isMenuOpen}
             onToggleMenu={() => setIsMenuOpen((prev) => !prev)}
           />
 
           {/* Stages 2 to 4C: Unified Story, Features, & District Statistics with 1 Continuous Background */}
-          <StoryStageWrapper backdropHost={backdropHost} />
+          <StoryWrapper backdropHost={backdropHost} />
 
           {/* Stage 4D, 5, 6, 7, 8: 3-Step Guided Research & Shutter Closing to Amber Footer */}
-          <ResearchStepsSection overlayHost={overlayHost} />
+          <StepsFooter overlayHost={overlayHost} />
         </main>
-      </LandingSmoothScroll>
+      </SmoothScroll>
     </div>
   );
 }

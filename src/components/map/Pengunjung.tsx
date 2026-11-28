@@ -2,26 +2,26 @@
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import * as maplibregl from "maplibre-gl";
-import MapLibreCore, {
+import MapCore, {
   BOGOR_COORDINATES,
   type OpenFreeMapStyleType,
-} from "./MapLibreCore";
-import MapGeoJSONLayers from "./MapGeoJSONLayers";
-import MapLibrePinLayer from "./MapLibrePinLayer";
+} from "./MapCore";
+import GeoLayers from "./GeoLayers";
+import PinLayer from "./PinLayer";
 import {
-  MapLibreCircle,
-  MapLibreRouteLayer,
-  MapLibreUserMarker,
-} from "./MapLibreOverlays";
+  MapCircle,
+  MapRouteLayer,
+  MapUserMarker,
+} from "./Overlays";
 import {
   MapRoutingService,
   type RouteResult,
   type TransportMode,
 } from "./MapRoutingService";
-import MapPengunjungUI, {
+import PengunjungUI, {
   type UmkmItem,
   type VisitorSidebarState,
-} from "./MapPengunjungUI";
+} from "./PengunjungUI";
 import {
   compareUmkmItems,
   matchesPriceFilter,
@@ -38,11 +38,11 @@ import {
   normalizeRegionString,
 } from "@/lib/constants";
 import { loadMasterUmkm } from "@/lib/umkmData";
-import type { StatistikPersebaran } from "./MapPengunjungUI";
+import type { StatistikPersebaran } from "./PengunjungUI";
 
 const ALL_CATEGORIES = KATEGORI_VALID;
 
-export function MapPengunjung() {
+export function Pengunjung() {
   const mapRef = useRef<maplibregl.Map | null>(null);
 
   // Raw data UMKM dari API atau GeoJSON
@@ -313,16 +313,16 @@ export function MapPengunjung() {
 
     const padding = isMobile
       ? {
-          top: 108,
-          bottom: isLeftPanelOpenRef.current ? Math.round(viewportH * 0.48) : 72,
-          left: 44,
-          right: 44,
+          top: 96,
+          bottom: isLeftPanelOpenRef.current ? Math.round(viewportH * 0.48) : 64,
+          left: 40,
+          right: 40,
         }
       : {
-          top: 88,
-          bottom: 64,
-          left: isLeftPanelOpenRef.current ? Math.min(440, Math.round(viewportW * 0.45)) : 64,
-          right: isStatisticsOpenRef.current ? Math.min(392, Math.round(viewportW * 0.36)) : 64,
+          top: 72,
+          bottom: 52,
+          left: isLeftPanelOpenRef.current ? Math.min(340, Math.round(viewportW * 0.36)) : 48,
+          right: isStatisticsOpenRef.current ? Math.min(315, Math.round(viewportW * 0.32)) : 48,
         };
 
     mapRef.current.fitBounds(bounds, {
@@ -508,7 +508,7 @@ export function MapPengunjung() {
   return (
     <div className="relative w-full h-[100dvh] overflow-hidden bg-[var(--color-bg)]">
       {/* MAP MAPLIBRE WEBGL CANVAS */}
-      <MapLibreCore
+      <MapCore
         center={BOGOR_COORDINATES.center}
         zoom={BOGOR_COORDINATES.defaultZoom}
         basemapStyle={basemapStyle}
@@ -519,7 +519,7 @@ export function MapPengunjung() {
         onMapClick={handleMapClick}
       >
         {/* Layer GeoJSON Pendukung (Sekolah & Kampus masuk di dalam buffer saja) */}
-        <MapGeoJSONLayers
+        <GeoLayers
           showWilayah={showWilayah}
           showJalan={showJalan}
           showSekolah={showSekolah}
@@ -534,7 +534,7 @@ export function MapPengunjung() {
 
         {/* Lingkaran Buffer Jangkauan Pengunjung */}
         {isRadiusEnabled && radiusMeters > 0 && (
-          <MapLibreCircle
+          <MapCircle
             id="visitor-radius"
             center={[userCoords.lat, userCoords.lng]}
             radius={radiusMeters}
@@ -547,10 +547,10 @@ export function MapPengunjung() {
         )}
 
         {/* Marker Titik Pengguna (Titik Biru dengan Pulse Halo) */}
-        <MapLibreUserMarker position={[userCoords.lat, userCoords.lng]} />
+        <MapUserMarker position={[userCoords.lat, userCoords.lng]} />
 
         {/* Marker Titik UMKM (WebGL GPU Sprite Layer + 1 Active DOM Marker) */}
-        <MapLibrePinLayer
+        <PinLayer
           pins={renderedMarkers}
           variant="category"
           selectedId={selectedUmkm?.id_umkm}
@@ -560,15 +560,15 @@ export function MapPengunjung() {
 
         {/* Polyline Rute Navigasi (Merah Sekunder #C62828) */}
         {sidebarState === "ROUTE" && routeResult && routeResult.coordinates.length > 0 && (
-          <MapLibreRouteLayer
+          <MapRouteLayer
             coordinates={routeResult.coordinates}
             isFallback={routeResult.isFallback}
           />
         )}
-      </MapLibreCore>
+      </MapCore>
 
       {/* FLOATING UI CONTROLS & PANELS */}
-      <MapPengunjungUI
+      <PengunjungUI
         searchKeyword={searchKeyword}
         onSearchChange={handleSearchChange}
         selectedCategories={selectedCategories}
@@ -673,4 +673,4 @@ export function MapPengunjung() {
   );
 }
 
-export default MapPengunjung;
+export default Pengunjung;

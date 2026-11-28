@@ -1,9 +1,9 @@
 "use client";
 
 import React from "react";
-import type { OpenFreeMapStyleType } from "./MapLibreCore";
+import type { OpenFreeMapStyleType } from "./MapCore";
 
-export interface MapLayerBasemapControlsProps {
+export interface BasemapProps {
   showOvertureBuildings?: boolean;
   onToggleOvertureBuildings?: () => void;
   basemapStyle?: OpenFreeMapStyleType;
@@ -14,12 +14,12 @@ export interface MapLayerBasemapControlsProps {
  * Kontrol ringan di dalam drawer Layer Peta untuk layer bangunan Overture Maps
  * dan pemilihan gaya peta dasar OpenFreeMap (Bright / Liberty).
  */
-export function MapLayerBasemapControls({
+export function Basemap({
   showOvertureBuildings,
   onToggleOvertureBuildings,
   basemapStyle,
   onChangeBasemapStyle,
-}: MapLayerBasemapControlsProps) {
+}: BasemapProps) {
   if (!onToggleOvertureBuildings && !onChangeBasemapStyle) {
     return null;
   }
@@ -27,14 +27,14 @@ export function MapLayerBasemapControls({
   return (
     <>
       {onToggleOvertureBuildings && typeof showOvertureBuildings === "boolean" && (
-        <label className="flex items-center gap-2.5 cursor-pointer select-none">
+        <label className="flex items-center gap-2 cursor-pointer select-none">
           <input
             type="checkbox"
             checked={showOvertureBuildings}
             onChange={onToggleOvertureBuildings}
             className="rounded accent-[var(--brand-orange)] cursor-pointer"
           />
-          <span className="text-[var(--ink-secondary)] font-medium text-sm">
+          <span className="text-[var(--ink-secondary)] font-medium text-xs">
             Bangunan (Overture)
           </span>
         </label>
@@ -42,7 +42,7 @@ export function MapLayerBasemapControls({
 
       {onChangeBasemapStyle && basemapStyle && (
         <div className="pt-2 mt-1 border-t border-[var(--border-subtle)] space-y-1.5">
-          <span className="block text-xs font-semibold text-[var(--ink-muted)]">
+          <span className="block text-[11px] font-semibold text-[var(--ink-muted)]">
             Gaya Peta Dasar
           </span>
           <div className="grid grid-cols-2 gap-1.5">
@@ -58,7 +58,7 @@ export function MapLayerBasemapControls({
                   key={opt.id}
                   type="button"
                   onClick={() => onChangeBasemapStyle(opt.id)}
-                  className={`py-1.5 px-2 rounded-lg text-xs font-semibold border transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+                  className={`py-1 px-2 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
                     active
                       ? "bg-[var(--brand-orange)] text-[var(--ink-on-dark)] border-[var(--brand-orange)]"
                       : "bg-[var(--bg-surface-white)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:bg-[var(--color-bg)]"
@@ -75,4 +75,4 @@ export function MapLayerBasemapControls({
   );
 }
 
-export default MapLayerBasemapControls;
+export default Basemap;

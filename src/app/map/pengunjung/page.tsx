@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import PengunjungClient from "./PengunjungClient";
+import Client from "./Client";
 
 export const metadata: Metadata = {
   title: "Peta Eksplorasi Pengunjung | RINTIK WebGIS Kota Bogor",
@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 export default function PengunjungPage() {
   return (
     <main className="w-full h-[100dvh] overflow-hidden">
-      <PengunjungClient />
+      <Client />
     </main>
   );
 }
