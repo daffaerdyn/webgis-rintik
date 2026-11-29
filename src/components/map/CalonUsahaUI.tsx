@@ -20,14 +20,17 @@ import {
   Crosshair,
   BarChart2,
   MousePointerClick,
+  HelpCircle,
 } from "lucide-react";
 import { KATEGORI_RINTIK, TOTAL_UMKM_VALID, TANGGAL_VALIDASI_DATASET } from "@/lib/constants";
 import { formatJarak, type ProximityResult } from "@/lib/proximity";
 import UmkmDetail, { UmkmRatingHarga } from "./UmkmDetail";
 import type { UmkmItem } from "./PengunjungUI";
-import type { OpenFreeMapStyleType } from "./MapCore";
-import Basemap from "./Basemap";
+import LayerPetaDrawer, { MiniSchoolIcon } from "./LayerPetaDrawer";
+import MapGuideModal from "./MapGuideModal";
+import LocationSearchControl from "./LocationSearchControl";
 import Select, { type SelectOption } from "./Select";
+import type { LocationSearchEntry } from "@/lib/locationSearch";
 import { useMapBackHref } from "./useMapBackHref";
 import { armLandingReturn } from "@/components/landing/scrollNavigation";
 
@@ -73,6 +76,8 @@ export interface CalonUsahaUIProps {
   onResetParameters: () => void;
   onRecenterBogor?: () => void;
   onRecenterUser?: () => void;
+  locationSearchEntries?: LocationSearchEntry[];
+  onSelectSearchLocation?: (entry: LocationSearchEntry) => void;
 
   // Panel Sisi Kiri (Informasi UMKM Sejenis seperti Map Pengunjung)
   isLeftPanelOpen: boolean;
@@ -87,6 +92,9 @@ export interface CalonUsahaUIProps {
   // Layers Control (Sama seperti Map Pengunjung)
   isLayersOpen: boolean;
   onToggleLayers: () => void;
+  isGuideOpen: boolean;
+  onToggleGuide: () => void;
+  onCloseGuide: () => void;
   showUmkm: boolean;
   onToggleShowUmkm: () => void;
   showWilayah: boolean;
@@ -97,10 +105,6 @@ export interface CalonUsahaUIProps {
   onToggleShowSekolah: () => void;
   showPermukiman: boolean;
   onToggleShowPermukiman: () => void;
-  showOvertureBuildings?: boolean;
-  onToggleOvertureBuildings?: () => void;
-  basemapStyle?: OpenFreeMapStyleType;
-  onChangeBasemapStyle?: (style: OpenFreeMapStyleType) => void;
 
   // Zoom In/Out
   onZoomIn?: () => void;
@@ -126,6 +130,8 @@ export function CalonUsahaUI({
   onResetParameters,
   onRecenterBogor,
   onRecenterUser,
+  locationSearchEntries = [],
+  onSelectSearchLocation,
   isLeftPanelOpen,
   onToggleLeftPanel,
   competitorSidebarState,
@@ -136,6 +142,9 @@ export function CalonUsahaUI({
   onRecenterCompetitor,
   isLayersOpen,
   onToggleLayers,
+  isGuideOpen,
+  onToggleGuide,
+  onCloseGuide,
   showUmkm,
   onToggleShowUmkm,
   showWilayah,
@@ -146,10 +155,6 @@ export function CalonUsahaUI({
   onToggleShowSekolah,
   showPermukiman,
   onToggleShowPermukiman,
-  showOvertureBuildings,
-  onToggleOvertureBuildings,
-  basemapStyle,
-  onChangeBasemapStyle,
   onZoomIn,
   onZoomOut,
 }: CalonUsahaUIProps) {
@@ -194,12 +199,16 @@ export function CalonUsahaUI({
     return () => clearTimeout(timer);
   }, [guardrailWarning, onDismissWarning]);
 
+  const isDaftarUmkmVisible = Boolean(
+    analysisData && analysisData.umkm_sejenis.jumlah > 0 && !isLeftPanelOpen
+  );
+
   return (
     <div className="absolute inset-0 pointer-events-none z-10 overflow-hidden font-[var(--font-sans)]">
       {/* 1. TOP NAVIGATION & STEP PROGRESS BAR */}
       <div className="absolute top-2.5 sm:top-3 left-2.5 sm:left-3 right-2.5 sm:right-auto pointer-events-none z-30 flex flex-col lg:flex-row lg:items-center gap-1.5 max-w-[calc(100vw-20px)] sm:max-w-[calc(100vw-24px)]">
-        {/* ROW 1: Back Button + Stepper Pill + (Mobile-only Hasil Button) */}
-        <div className="flex items-center gap-1.5 w-auto pointer-events-auto">
+        {/* ROW 1: Back Button + Stepper Pill + Mobile Panduan (?) + (Mobile-only Hasil Button) */}
+        <div className="flex items-center gap-1.5 w-full sm:w-auto pointer-events-auto">
           {/* A. STANDALONE BUTTON KEMBALI */}
           <Link
             href={backHref}
@@ -212,7 +221,7 @@ export function CalonUsahaUI({
           </Link>
 
           {/* B. INFO BAR PILL - wrap snugly, no empty void */}
-          <div className="inline-flex w-auto shrink-0 items-center bg-[var(--bg-surface-white)] rounded-full px-2.5 sm:px-3 py-1 sm:py-1.5 shadow-md border border-[var(--border-subtle)] gap-1.5 sm:gap-2 min-w-0">
+          <div className="inline-flex w-auto min-w-0 shrink items-center bg-[var(--bg-surface-white)] rounded-full px-2.5 sm:px-3 py-1 sm:py-1.5 shadow-md border border-[var(--border-subtle)] gap-1.5 sm:gap-2">
             <div className="flex items-center gap-1.5 shrink-0">
               <Store className="w-3.5 h-3.5 text-[var(--brand-orange)] shrink-0" />
               <span className="text-xs sm:text-[13px] font-bold text-[var(--ink-primary)] hidden md:inline">
@@ -223,8 +232,8 @@ export function CalonUsahaUI({
             <div className="h-3.5 w-px bg-[var(--border-subtle)] shrink-0 hidden md:block" />
 
             {/* Stepper Pill */}
-            <div className="flex items-center gap-1 text-[11px] sm:text-xs font-bold px-2 sm:px-2.5 py-0.5 rounded-full bg-[var(--color-bg)] text-[var(--brand-red)] shrink-0 whitespace-nowrap truncate">
-              <span>
+            <div className="flex items-center gap-1 text-[11px] sm:text-xs font-bold px-2 sm:px-2.5 py-0.5 rounded-full bg-[var(--color-bg)] text-[var(--brand-red)] min-w-0 whitespace-nowrap truncate">
+              <span className="truncate">
                 {currentStep === 1 && "Langkah 1: Pilih Kategori"}
                 {currentStep === 2 && "Langkah 2: Tentukan Titik"}
                 {currentStep === 3 && "Langkah 3: Atur Buffer"}
@@ -232,12 +241,28 @@ export function CalonUsahaUI({
             </div>
           </div>
 
+          {/* B.1 MOBILE-ONLY PANDUAN (?) BUTTON */}
+          <button
+            type="button"
+            onClick={onToggleGuide}
+            aria-label="Panduan Penggunaan"
+            aria-expanded={isGuideOpen}
+            title="Panduan Penggunaan & Legenda"
+            className={`sm:hidden ml-auto flex items-center justify-center w-9 h-9 rounded-full shadow-md border transition-colors shrink-0 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] cursor-pointer ${
+              isGuideOpen
+                ? "bg-[var(--brand-orange)] text-[var(--ink-on-dark)] border-[var(--brand-orange)]"
+                : "bg-[var(--bg-surface-white)] text-[var(--ink-primary)] border-[var(--border-subtle)] hover:bg-[var(--color-bg)]"
+            }`}
+          >
+            <HelpCircle className="w-4 h-4" />
+          </button>
+
           {/* B.2 MOBILE-ONLY HASIL BUTTON */}
           {analysisData && !isResultPanelOpen && (
             <button
               type="button"
               onClick={onToggleResultPanel}
-              className="sm:hidden flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[var(--brand-red)] text-white shadow-md text-[11px] font-bold transition-colors shrink-0 active:scale-95"
+              className="sm:hidden flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[var(--brand-red)] text-white shadow-md text-[11px] font-bold transition-colors shrink-0 active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
             >
               <BarChart2 className="w-3.5 h-3.5" />
               <span>Hasil ({analysisData.umkm_sejenis.jumlah})</span>
@@ -245,33 +270,44 @@ export function CalonUsahaUI({
           )}
         </div>
 
-        {/* ROW 2: Category Selector + Buffer Range (Wraps cleanly on mobile, fits compactly on desktop) */}
+        {/* ROW 2: Category Selector + Search Lokasi + Buffer Range (Wraps cleanly on mobile, fits compactly on desktop) */}
         <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 py-0.5 sm:py-0 pointer-events-auto">
-          {/* C. DROPDOWN MODERN PILIH KATEGORI */}
-          <Select
-            value={selectedCategory ?? ""}
-            onChange={onSelectCategory}
-            options={categorySelectOptions}
-            leadingIcon={<Store className="w-3.5 h-3.5" />}
-            menuTitle="Pilih Kategori Usaha"
-            ariaLabel="Pilih Kategori Usaha"
-            placeholder="Pilih Kategori"
-            title="Pilih Kategori Usaha"
-            open={isCategoryModalOpen}
-            onOpenChange={(next) => {
-              if (onSetCategoryModalOpen) {
-                onSetCategoryModalOpen(next);
-              } else if (next !== isCategoryModalOpen) {
-                onToggleCategoryModal();
-              }
-            }}
-            minMenuWidth={210}
-            triggerClassName={`gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full shadow-md text-xs font-bold shrink-0 touch-manipulation cursor-pointer ${
-              selectedCategory
-                ? "bg-[var(--brand-orange)] text-[var(--ink-on-dark)] border-[var(--brand-orange)] hover:bg-[var(--brand-orange-hover)]"
-                : "bg-[var(--brand-red)] text-[var(--ink-on-dark)] border-[var(--brand-red)] hover:bg-[var(--brand-red-dark)]"
-            }`}
-          />
+          <div className="flex items-center gap-1.5 w-full sm:w-auto flex-nowrap">
+            {/* C. DROPDOWN MODERN PILIH KATEGORI */}
+            <Select
+              value={selectedCategory ?? ""}
+              onChange={onSelectCategory}
+              options={categorySelectOptions}
+              leadingIcon={<Store className="w-3.5 h-3.5" />}
+              menuTitle="Pilih Kategori Usaha"
+              ariaLabel="Pilih Kategori Usaha"
+              placeholder="Pilih Kategori"
+              title="Pilih Kategori Usaha"
+              open={isCategoryModalOpen}
+              onOpenChange={(next) => {
+                if (onSetCategoryModalOpen) {
+                  onSetCategoryModalOpen(next);
+                } else if (next !== isCategoryModalOpen) {
+                  onToggleCategoryModal();
+                }
+              }}
+              minMenuWidth={210}
+              triggerClassName={`gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full shadow-md text-xs font-bold shrink-0 touch-manipulation cursor-pointer ${
+                selectedCategory
+                  ? "bg-[var(--brand-orange)] text-[var(--ink-on-dark)] border-[var(--brand-orange)] hover:bg-[var(--brand-orange-hover)]"
+                  : "bg-[var(--brand-red)] text-[var(--ink-on-dark)] border-[var(--brand-red)] hover:bg-[var(--brand-red-dark)]"
+              }`}
+            />
+
+            {/* C.2 PENCARIAN LOKASI CEPAT (Kecamatan, Kelurahan, Jalan, Sekolah) */}
+            {onSelectSearchLocation && (
+              <LocationSearchControl
+                entries={locationSearchEntries}
+                compact={Boolean(candidatePoint)}
+                onSelectLocation={onSelectSearchLocation}
+              />
+            )}
+          </div>
 
           {/* D. BAR PENENTUAN BUFFER / RADIUS */}
           {candidatePoint && (
@@ -315,7 +351,21 @@ export function CalonUsahaUI({
         </div>
       </div>
 
-      {/* 2. ONBOARDING SPOTLIGHT TOOLTIPS (Mockup Map-Calon UMKM-2, 3) */}
+      {/* 2. ONBOARDING SPOTLIGHT TOOLTIPS (Mockup Map-Calon UMKM-1, 2, 3) */}
+      {/* Tooltip Langkah 1: Pilih Kategori */}
+      {currentStep === 1 && !guardrailWarning && !isCategoryModalOpen && !isGuideOpen && (
+        <div className="absolute top-24 lg:top-14 left-1/2 -translate-x-1/2 pointer-events-auto z-20 max-w-[calc(100vw-24px)]">
+          <button
+            type="button"
+            onClick={onToggleCategoryModal}
+            className="bg-[var(--brand-red)] hover:bg-[var(--brand-red-dark)] text-[var(--ink-on-dark)] px-3.5 py-1.5 rounded-full text-xs font-extrabold shadow-lg flex items-center gap-1.5 border-2 border-[var(--color-white)] whitespace-nowrap max-w-full cursor-pointer active:scale-[0.98] transition-colors focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+          >
+            <Store className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate whitespace-nowrap">Pilih Kategori di kiri atas</span>
+          </button>
+        </div>
+      )}
+
       {/* Tooltip Langkah 2: Titik Lokasi (Sembunyikan jika notifikasi guardrail sedang aktif) */}
       {currentStep === 2 && !guardrailWarning && (
         <div className="absolute top-24 lg:top-14 left-1/2 -translate-x-1/2 pointer-events-auto z-20 max-w-[calc(100vw-24px)]">
@@ -356,18 +406,24 @@ export function CalonUsahaUI({
       {/* 5. BOTTOM-CENTER FLOATING LEGEND & POPOVER PILIH TITIK LOKASI LAIN */}
       {candidatePoint && (
         <div
-          className={`absolute bottom-14 sm:bottom-3.5 pointer-events-none flex flex-col items-center gap-2 z-20 max-w-[calc(100vw-24px)] ${
+          className={`absolute bottom-3 sm:bottom-3.5 pointer-events-none flex flex-col z-20 max-w-[calc(100vw-24px)] gap-2 ${
             isResultPanelOpen
-              ? "left-1/2 -translate-x-1/2 sm:left-3 sm:translate-x-0 lg:left-1/2 lg:-translate-x-1/2"
+              ? "left-3 right-[104px] items-start sm:right-auto sm:left-3 sm:translate-x-0 sm:items-start lg:left-1/2 lg:-translate-x-1/2 lg:items-center"
               : isLeftPanelOpen
-                ? "left-1/2 -translate-x-1/2 sm:left-auto sm:right-3 sm:translate-x-0 lg:left-1/2 lg:-translate-x-1/2"
-                : "left-1/2 -translate-x-1/2"
+                ? "left-3 right-[104px] items-start sm:left-auto sm:right-3 sm:translate-x-0 sm:items-end lg:left-1/2 lg:-translate-x-1/2 lg:right-auto lg:items-center"
+                : "left-3 right-[104px] items-start sm:right-auto sm:left-1/2 sm:-translate-x-1/2 sm:items-center"
           }`}
         >
           {isLocationHintOpen && (
             <div
               role="status"
-              className="pointer-events-auto relative bg-[var(--bg-surface-white)] text-[var(--ink-primary)] px-3 py-2 rounded-xl shadow-lg border border-[var(--border-cream)] flex items-center gap-2 max-w-[calc(100vw-24px)] sm:max-w-sm animate-in fade-in slide-in-from-bottom-2 duration-150 motion-reduce:animate-none"
+              className={`pointer-events-auto relative bg-[var(--bg-surface-white)] text-[var(--ink-primary)] px-3 py-2 rounded-xl shadow-lg border border-[var(--border-cream)] flex items-center gap-2 max-w-[calc(100vw-24px)] sm:max-w-sm animate-in fade-in slide-in-from-bottom-2 duration-150 motion-reduce:animate-none ${
+                isDaftarUmkmVisible
+                  ? isResultPanelOpen
+                    ? "mb-12 lg:mb-0"
+                    : "mb-12 sm:mb-0"
+                  : ""
+              }`}
             >
               <span className="w-6 h-6 rounded-full bg-[var(--color-bg)] border border-[var(--border-cream)] flex items-center justify-center shrink-0">
                 <MousePointerClick className="w-3.5 h-3.5 text-[var(--brand-orange)]" />
@@ -387,12 +443,12 @@ export function CalonUsahaUI({
               </button>
               <span
                 aria-hidden="true"
-                className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-2.5 h-2.5 rotate-45 bg-[var(--bg-surface-white)] border-r border-b border-[var(--border-cream)]"
+                className="hidden sm:block absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-2.5 h-2.5 rotate-45 bg-[var(--bg-surface-white)] border-r border-b border-[var(--border-cream)]"
               />
             </div>
           )}
 
-          <div className="pointer-events-auto bg-[var(--bg-surface-white)] px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full shadow-lg border border-[var(--border-subtle)] flex items-center gap-1.5 sm:gap-3 text-[10.5px] sm:text-xs font-semibold whitespace-nowrap">
+          <div className="pointer-events-auto bg-[var(--bg-surface-white)] px-2.5 sm:px-3 py-1.5 rounded-2xl sm:rounded-full shadow-lg border border-[var(--border-subtle)] flex flex-wrap sm:flex-nowrap items-center gap-x-2.5 gap-y-1 sm:gap-3 text-[10.5px] sm:text-xs font-semibold sm:whitespace-nowrap">
             <div className="flex items-center gap-1 shrink-0">
               <span className="w-2.5 h-2.5 rounded-full bg-[var(--brand-orange)] border border-[var(--color-white)] shrink-0" />
               <span className="text-[var(--ink-primary)]">
@@ -410,6 +466,11 @@ export function CalonUsahaUI({
               <span className="text-[var(--ink-primary)]">
                 <span className="hidden sm:inline">UMKM </span>Sejenis ({selectedCategory})
               </span>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0" title="Fasilitas Pendidikan / Sekolah">
+              <MiniSchoolIcon size={13} />
+              <span className="text-[var(--ink-primary)]">Sekolah</span>
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
@@ -436,20 +497,35 @@ export function CalonUsahaUI({
         </div>
       )}
 
-      {/* 6. TOP-RIGHT BUTTON 'HASIL' (Bila analisis selesai dan panel hasil ditutup - Desktop/Tablet) */}
-      {analysisData && !isResultPanelOpen && (
-        <div className="hidden sm:block absolute top-3 right-3 pointer-events-auto z-40">
+      {/* 6. TOP-RIGHT BUTTONS: PANDUAN (?) + 'HASIL' (Desktop/Tablet) */}
+      <div className="hidden sm:flex absolute top-3 right-3 pointer-events-auto items-center gap-2 z-40">
+        <button
+          type="button"
+          onClick={onToggleGuide}
+          aria-label="Panduan Penggunaan"
+          aria-expanded={isGuideOpen}
+          title="Panduan Penggunaan & Legenda"
+          className={`w-8 h-8 rounded-full shadow-lg border flex items-center justify-center transition-colors focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] cursor-pointer active:scale-[0.98] ${
+            isGuideOpen
+              ? "bg-[var(--brand-orange)] text-[var(--ink-on-dark)] border-[var(--brand-orange)]"
+              : "bg-[var(--bg-surface-white)] text-[var(--ink-primary)] border-[var(--border-subtle)] hover:bg-[var(--color-bg)]"
+          }`}
+        >
+          <HelpCircle className="w-4 h-4" />
+        </button>
+
+        {analysisData && !isResultPanelOpen && (
           <button
             type="button"
             onClick={onToggleResultPanel}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--brand-red)] hover:bg-[var(--brand-red-dark)] text-white shadow-xl text-xs font-extrabold transition-colors cursor-pointer active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] border border-white/20"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--brand-red)] hover:bg-[var(--brand-red-dark)] text-white shadow-lg text-xs font-extrabold transition-colors cursor-pointer active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] border border-white/20"
             title="Buka Papan Hasil Analisis Spasial"
           >
             <BarChart2 className="w-3.5 h-3.5" />
             <span>Hasil ({analysisData.umkm_sejenis.jumlah})</span>
           </button>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* 7. RIGHT FLOATING PANEL: HASIL ANALISIS SPASIAL (Map-Calon UMKM-Hasil analisis spasial) */}
       {isResultPanelOpen && analysisData && (
@@ -459,9 +535,9 @@ export function CalonUsahaUI({
             className="fixed inset-0 bg-black/40 z-40 sm:hidden pointer-events-auto animate-in fade-in duration-150"
             onClick={onToggleResultPanel}
           />
-          <div className="fixed sm:absolute inset-x-3 sm:inset-x-auto bottom-3 sm:bottom-3.5 sm:top-[84px] lg:top-[52px] sm:right-3 w-auto sm:w-[265px] lg:w-[275px] xl:w-[290px] max-h-[80vh] sm:max-h-none bg-[var(--bg-surface-white)] rounded-2xl shadow-2xl border border-[var(--border-subtle)] flex flex-col pointer-events-auto overflow-hidden z-50 animate-in fade-in duration-200">
+          <div className="fixed sm:absolute inset-x-3 sm:inset-x-auto bottom-3 sm:bottom-3.5 sm:top-[84px] lg:top-[52px] sm:right-3 w-auto sm:w-[265px] lg:w-[275px] xl:w-[290px] max-h-[82dvh] sm:max-h-none bg-[var(--bg-surface-white)] rounded-2xl shadow-lg border border-[var(--border-subtle)] flex flex-col pointer-events-auto overflow-hidden z-50 animate-in fade-in duration-200">
           {/* Header & Step Checklist */}
-          <div className="px-3.5 py-2.5 bg-[var(--color-bg)] border-b border-[var(--border-cream)] space-y-1">
+          <div className="px-3.5 py-2.5 bg-[var(--color-bg)] border-b border-[var(--border-cream)] space-y-1 shrink-0">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 text-[11px] font-bold text-[var(--brand-red)]">
                 <span className="flex items-center gap-1">
@@ -507,7 +583,7 @@ export function CalonUsahaUI({
           </div>
 
           {/* Result Content */}
-          <div className="flex-1 overflow-y-auto rintik-scroll p-3 space-y-2.5 text-xs">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y rintik-scroll p-3 space-y-2.5 text-xs">
             {/* Card Utama: Jumlah UMKM Sejenis */}
             <div className="p-2.5 rounded-xl bg-[var(--color-bg)] border border-[var(--border-cream)] text-center">
               <div className="text-[1.75rem] leading-none font-black text-[var(--brand-red)] tabular-nums">
@@ -675,7 +751,7 @@ export function CalonUsahaUI({
           </div>
 
           {/* Action Button: Ubah Parameter */}
-          <div className="px-3 py-2.5 bg-[var(--color-bg)] border-t border-[var(--border-cream)] space-y-1.5">
+          <div className="px-3 py-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-2.5 bg-[var(--color-bg)] border-t border-[var(--border-cream)] space-y-1.5 shrink-0">
             <p className="flex items-center justify-center gap-1 text-[11px] font-medium text-[var(--ink-secondary)] text-center">
               <MapPin className="w-3 h-3 text-[var(--brand-orange)] shrink-0" />
               <span>Klik wilayah lain di peta atau geser pin untuk pindah titik</span>
@@ -695,12 +771,12 @@ export function CalonUsahaUI({
 
       {/* 7. LEFT FLOATING PANEL: INFORMASI UMKM SEJENIS (SEPERTI MAP PENGUNJUNG SS4) */}
       {isLeftPanelOpen && candidatePoint && (
-        <div className="absolute top-[84px] lg:top-[52px] left-0 sm:left-3 right-0 sm:right-auto bottom-0 sm:bottom-3.5 w-full max-w-full sm:max-w-[275px] md:max-w-[285px] lg:max-w-[290px] xl:max-w-[305px] bg-[var(--bg-surface-white)] sm:rounded-2xl shadow-2xl border-t sm:border border-[var(--border-subtle)] flex flex-col pointer-events-auto overflow-hidden z-30 animate-in fade-in slide-in-from-left-4 duration-200">
+        <div className="absolute top-[126px] sm:top-[84px] lg:top-[52px] left-0 sm:left-3 right-0 sm:right-auto bottom-0 sm:bottom-3.5 w-full max-w-full sm:max-w-[275px] md:max-w-[285px] lg:max-w-[290px] xl:max-w-[305px] bg-[var(--bg-surface-white)] sm:rounded-2xl shadow-lg border-t sm:border border-[var(--border-subtle)] flex flex-col pointer-events-auto overflow-hidden z-30 animate-in fade-in slide-in-from-left-4 duration-200">
           {/* STATE 1: LIST VIEW (SESUAI SS2) */}
           {(competitorSidebarState === "LIST" || !selectedCompetitor) && (
-            <div className="flex flex-col h-full">
+            <div className="flex flex-col flex-1 min-h-0">
               {/* Header Panel */}
-              <div className="p-3 bg-[var(--color-bg)] border-b border-[var(--border-cream)] flex items-start justify-between gap-2">
+              <div className="p-3 bg-[var(--color-bg)] border-b border-[var(--border-cream)] flex items-start justify-between gap-2 shrink-0">
                 <div className="min-w-0">
                   <h2 className="text-sm font-bold text-[var(--ink-primary)] leading-snug">
                     {competitorList.length.toLocaleString("id-ID")} UMKM sejenis dalam radius
@@ -720,7 +796,7 @@ export function CalonUsahaUI({
               </div>
 
               {/* Pencarian di dalam daftar UMKM sejenis */}
-              <div className="p-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-white)]">
+              <div className="p-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-white)] shrink-0">
                 <div className="flex items-center bg-[var(--color-bg)] rounded-xl px-2.5 py-1.5 border border-[var(--border-subtle)] gap-1.5">
                   <Search className="w-3.5 h-3.5 text-[var(--ink-muted)] shrink-0" />
                   <input
@@ -743,7 +819,7 @@ export function CalonUsahaUI({
               </div>
 
               {/* Scrollable UMKM Card List (Screenshot 2) */}
-              <div className="flex-1 overflow-y-auto rintik-scroll p-2.5 space-y-2">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y rintik-scroll p-2.5 space-y-2">
                 {filteredCompetitors.length === 0 ? (
                   <div className="p-5 text-center text-[var(--ink-muted)] text-xs">
                     Tidak ada UMKM sejenis yang cocok dengan pencarian di dalam radius ini.
@@ -806,7 +882,7 @@ export function CalonUsahaUI({
               </div>
 
               {/* Panel Footer */}
-              <div className="p-2 bg-[var(--color-bg)] border-t border-[var(--border-cream)] text-center text-[11px] text-[var(--ink-muted)] font-medium">
+              <div className="p-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:pb-2 bg-[var(--color-bg)] border-t border-[var(--border-cream)] text-center text-[11px] text-[var(--ink-muted)] font-medium shrink-0">
                 Menampilkan {Math.min(filteredCompetitors.length, 50)} dari {competitorList.length.toLocaleString("id-ID")} UMKM · Data tervalidasi 23 Sep 2026
               </div>
             </div>
@@ -814,9 +890,9 @@ export function CalonUsahaUI({
 
           {/* STATE 2: DETAIL VIEW (Map Pengunjung-3 Style) */}
           {competitorSidebarState === "DETAIL" && selectedCompetitor && (
-            <div className="flex flex-col h-full">
+            <div className="flex flex-col flex-1 min-h-0">
               {/* Back Link & Close */}
-              <div className="p-2.5 bg-[var(--color-bg)] border-b border-[var(--border-cream)] flex items-center justify-between">
+              <div className="p-2.5 bg-[var(--color-bg)] border-b border-[var(--border-cream)] flex items-center justify-between shrink-0">
                 <button
                   type="button"
                   onClick={() => onSetCompetitorSidebarState("LIST")}
@@ -836,7 +912,7 @@ export function CalonUsahaUI({
               </div>
 
               {/* Detail Content */}
-              <div className="flex-1 overflow-y-auto rintik-scroll p-3 space-y-3">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y rintik-scroll p-3 space-y-3">
                 {/* Title & Category Badge */}
                 <div>
                   <div className="flex items-start justify-between gap-2">
@@ -879,7 +955,7 @@ export function CalonUsahaUI({
               </div>
 
               {/* Action Buttons */}
-              <div className="p-2.5 bg-[var(--color-bg)] border-t border-[var(--border-cream)] flex gap-2">
+              <div className="p-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-2.5 bg-[var(--color-bg)] border-t border-[var(--border-cream)] flex gap-2 shrink-0">
                 {onRecenterCompetitor && (
                   <button
                     type="button"
@@ -903,16 +979,16 @@ export function CalonUsahaUI({
         </div>
       )}
 
-      {/* 8. BUTTON 'DAFTAR UMKM' DI SEBELAH KIRI BAWAH (SS1) */}
-      {analysisData && analysisData.umkm_sejenis.jumlah > 0 && !isLeftPanelOpen && (
-        <div className="absolute bottom-3 sm:bottom-3.5 left-3 pointer-events-auto z-20">
+      {/* 8. BUTTON 'DAFTAR UMKM' DI SEBELAH KIRI BAWAH (DI ATAS BAR LEGENDA AGAR TIDAK BERTUMPUK) */}
+      {isDaftarUmkmVisible && analysisData && (
+        <div className="absolute bottom-[70px] sm:bottom-14 left-3 pointer-events-auto z-20">
           <button
             type="button"
             onClick={() => {
               onSetCompetitorSidebarState("LIST");
               onToggleLeftPanel();
             }}
-            className="flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-full bg-[var(--brand-orange)] hover:bg-[var(--brand-orange-hover)] text-white shadow-xl text-xs font-bold transition-colors cursor-pointer active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] border border-white/20"
+            className="flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-full bg-[var(--brand-orange)] hover:bg-[var(--brand-orange-hover)] text-white shadow-lg text-xs font-bold transition-colors cursor-pointer active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] border border-white/20"
             title="Buka daftar UMKM sejenis"
           >
             <Store className="w-3.5 h-3.5 text-white" />
@@ -929,87 +1005,23 @@ export function CalonUsahaUI({
             : "right-3"
         }`}
       >
-        {/* Layer Peta Drawer (Persis seperti Map Pengunjung) */}
+        {/* Layer Peta & Legenda Drawer */}
         {isLayersOpen && (
-          <div className="bg-[var(--bg-surface-white)] rounded-2xl p-3.5 shadow-2xl border border-[var(--border-subtle)] w-56 mb-1 flex flex-col gap-2 animate-in fade-in duration-150">
-            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-1.5">
-              <span className="text-xs font-bold text-[var(--ink-primary)] flex items-center gap-1.5">
-                <Layers className="w-3.5 h-3.5 text-[var(--brand-orange)]" />
-                <span>Layer peta</span>
-              </span>
-              <button
-                type="button"
-                onClick={onToggleLayers}
-                className="p-1 rounded-full text-[var(--ink-muted)] hover:text-[var(--ink-primary)] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] cursor-pointer"
-                title="Tutup Layer Peta"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            <div className="space-y-2 text-xs">
-              <label className="flex items-center gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={showUmkm}
-                  onChange={onToggleShowUmkm}
-                  className="rounded accent-[var(--brand-orange)] cursor-pointer"
-                />
-                <span className="text-[var(--ink-secondary)] font-medium text-xs">Titik UMKM ({TOTAL_UMKM_VALID.toLocaleString("id-ID")})</span>
-              </label>
-
-              <label className="flex items-center gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={showWilayah}
-                  onChange={onToggleShowWilayah}
-                  className="rounded accent-[var(--brand-orange)] cursor-pointer"
-                />
-                <span className="text-[var(--ink-secondary)] font-medium text-xs">Batas Administrasi</span>
-              </label>
-
-              <label className="flex items-center gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={showSekolah}
-                  onChange={onToggleShowSekolah}
-                  className="rounded accent-[var(--brand-orange)] cursor-pointer"
-                />
-                <span className="text-[var(--ink-secondary)] font-medium text-xs">Sekolah & Kampus</span>
-              </label>
-
-              <label className="flex items-center gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={showJalan}
-                  onChange={onToggleShowJalan}
-                  className="rounded accent-[var(--brand-orange)] cursor-pointer"
-                />
-                <span className="text-[var(--ink-secondary)] font-medium text-xs">Jaringan Jalan</span>
-              </label>
-
-              <label className="flex items-center gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={showPermukiman}
-                  onChange={onToggleShowPermukiman}
-                  className="rounded accent-[var(--brand-orange)] cursor-pointer"
-                />
-                <span className="text-[var(--ink-secondary)] font-medium text-xs">Area Permukiman</span>
-              </label>
-
-              <Basemap
-                showOvertureBuildings={showOvertureBuildings}
-                onToggleOvertureBuildings={onToggleOvertureBuildings}
-                basemapStyle={basemapStyle}
-                onChangeBasemapStyle={onChangeBasemapStyle}
-              />
-            </div>
-
-            <div className="pt-1.5 text-[11px] text-[var(--ink-muted)] border-t border-[var(--border-subtle)]">
-              Layer Jalan dan Permukiman tampil sesuai validasi spasial.
-            </div>
-          </div>
+          <LayerPetaDrawer
+            variant="calon-usaha"
+            totalUmkmCount={TOTAL_UMKM_VALID}
+            onClose={onToggleLayers}
+            showUmkm={showUmkm}
+            onToggleShowUmkm={onToggleShowUmkm}
+            showWilayah={showWilayah}
+            onToggleShowWilayah={onToggleShowWilayah}
+            showSekolah={showSekolah}
+            onToggleShowSekolah={onToggleShowSekolah}
+            showJalan={showJalan}
+            onToggleShowJalan={onToggleShowJalan}
+            showPermukiman={showPermukiman}
+            onToggleShowPermukiman={onToggleShowPermukiman}
+          />
         )}
 
         {/* Controls Container: Layer (atas) + Row [Recenter | Zoom +/- (kanan)] */}
@@ -1023,7 +1035,9 @@ export function CalonUsahaUI({
                 ? "bg-[var(--brand-orange)] text-[var(--ink-on-dark)] border-[var(--brand-orange)]"
                 : "bg-[var(--bg-surface-white)] text-[var(--ink-primary)] border-[var(--border-subtle)] hover:bg-[var(--color-bg)]"
             }`}
-            title="Layer Peta"
+            title="Layer & Legenda Peta"
+            aria-label="Layer dan Legenda Peta"
+            aria-expanded={isLayersOpen}
           >
             <Layers className="w-4 h-4" />
           </button>
@@ -1064,6 +1078,15 @@ export function CalonUsahaUI({
           </div>
         </div>
       </div>
+      {/* 10. MODAL PANDUAN RINGKAS (?) */}
+      <MapGuideModal
+        isOpen={isGuideOpen}
+        variant="calon-usaha"
+        onClose={onCloseGuide}
+        onOpenLayers={() => {
+          if (!isLayersOpen) onToggleLayers();
+        }}
+      />
     </div>
   );
 }

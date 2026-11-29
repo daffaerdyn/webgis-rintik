@@ -163,6 +163,7 @@ export interface MapCoreProps {
   maxZoom?: number;
   basemapStyle?: OpenFreeMapStyleType;
   showOvertureBuildings?: boolean;
+  attributionVariant?: "default" | "bottom-center";
   className?: string;
   style?: React.CSSProperties;
   children?: React.ReactNode;
@@ -182,6 +183,7 @@ export function MapCore({
   maxZoom = BOGOR_COORDINATES.maxZoom,
   basemapStyle = "bright",
   showOvertureBuildings = true,
+  attributionVariant = "default",
   className = "w-full h-full",
   style,
   children,
@@ -225,7 +227,8 @@ export function MapCore({
         [106.68, -6.72],
         [106.90, -6.46],
       ],
-      attributionControl: { compact: true },
+      attributionControl:
+        attributionVariant === "bottom-center" ? { compact: false } : { compact: true },
       dragRotate: false,
       pitchWithRotate: false,
       touchPitch: false,
@@ -320,7 +323,12 @@ export function MapCore({
 
   return (
     <MapCoreContext.Provider value={contextValue}>
-      <div className={`relative ${className}`} style={style}>
+      <div
+        className={`relative ${
+          attributionVariant === "bottom-center" ? "rintik-attrib-bottom-center" : ""
+        } ${className}`}
+        style={style}
+      >
         <div ref={containerRef} className="w-full h-full z-0" />
         {children}
       </div>

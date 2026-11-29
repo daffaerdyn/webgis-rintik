@@ -68,6 +68,13 @@
   --map-route-red: #C62828;       /* Garis polyline rute navigasi (Sekunder) */
   --map-buffer-stroke: #FF8F00;   /* Garis putus-putus lingkaran buffer analisis (Oranye) */
   --map-buffer-fill: rgba(255, 143, 0, 0.16);
+  --map-school-green: #059669;    /* Pin fasilitas pendidikan (Sekolah & Kampus) */
+  --map-jalan-slate: #5F6B7A;     /* Garis jaringan jalan */
+  --map-permukiman-gold: #ca8a04; /* Poligon area permukiman */
+  --map-wilayah-stroke: #212D3D;  /* Garis batas administrasi */
+  --map-wilayah-fill: rgba(56, 189, 248, 0.14); /* Isi batas administrasi */
+  --brand-orange-tint: rgba(255, 143, 0, 0.12); /* Latar sorotan hangat oranye */
+  --brand-orange-border: rgba(255, 143, 0, 0.35); /* Garis sorotan hangat oranye */
 
   /* Typography Families */
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -219,9 +226,19 @@ button:disabled, input:disabled, select:disabled, textarea:disabled {
 
 @media (prefers-reduced-motion: reduce) {
   .animate-scroll-bounce,
-  .animate-dropdown-in {
+  .animate-dropdown-in,
+  .rintik-sheet-transition {
     animation: none;
+    transition: none !important;
   }
+}
+
+.rintik-sheet-transition {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.rintik-list-card {
+  contain: layout style;
 }
 
 /* MapLibre GL JS Popup & Attribution Alignment */
@@ -240,4 +257,53 @@ button:disabled, input:disabled, select:disabled, textarea:disabled {
 
 .maplibregl-ctrl-attrib.maplibregl-compact {
   margin: 0 8px 8px 0;
+}
+
+/* Map Pengunjung: Centered small attribution pill at bottom without colliding with corner controls */
+.rintik-attrib-bottom-center .maplibregl-ctrl-bottom-right {
+  left: 50%;
+  right: auto;
+  bottom: 3px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 24px);
+  display: flex;
+  justify-content: center;
+}
+
+.rintik-attrib-bottom-center .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib {
+  margin: 0;
+  padding: 1.5px 8px;
+  min-height: 0;
+  border-radius: 9999px;
+  background-color: color-mix(in srgb, var(--bg-surface-white) 92%, transparent);
+  color: var(--ink-muted);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-chart-card);
+  font-family: var(--font-sans);
+  font-size: 8.5px;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+@media (min-width: 640px) {
+  .rintik-attrib-bottom-center .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib {
+    font-size: 9px;
+  }
+}
+
+.rintik-attrib-bottom-center .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib a {
+  color: var(--ink-secondary);
+  text-decoration: none;
+}
+
+.rintik-attrib-bottom-center .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib a:hover {
+  color: var(--ink-primary);
+  text-decoration: underline;
+}
+
+.rintik-attrib-bottom-center .maplibregl-ctrl-attrib-button {
+  display: none;
 }

@@ -2,9 +2,10 @@
 
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { ScrollSmoother } from "gsap/ScrollSmoother";
 
 if (typeof window !== "undefined") {
-  gsap.registerPlugin(ScrollTrigger);
+  gsap.registerPlugin(ScrollTrigger, ScrollSmoother);
 }
 
 /** Progress inside `story-master` where the red "Tentang RINTIK" stage (SS4) is settled. */
@@ -41,7 +42,29 @@ export function getValidReturnSection(raw: string | null): string | null {
 }
 
 /**
- * Records the exact scroll position on the landing page before navigating to a map page.
+ * Returns the current visual scroll offset in content-space coordinates
+ * (accounting for `ScrollSmoother` `speed` scaling when active).
+ */
+export function getLandingContentScrollY(): number {
+  if (typeof window === "undefined") return 0;
+  const smoother = ScrollSmoother.get();
+  return smoother ? smoother.scrollTop() : window.scrollY;
+}
+
+function getMaxContentScrollY(): number {
+  if (typeof window === "undefined") return 0;
+  const smoother = ScrollSmoother.get();
+  if (smoother) {
+    const contentEl = smoother.content();
+    if (contentEl) {
+      return Math.max(0, contentEl.scrollHeight - window.innerHeight);
+    }
+  }
+  return Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+}
+
+/**
+ * Records the exact content-space scroll position on the landing page before navigating to a map page.
  * Ensures clicking Back can restore the exact pixel position without downward drift.
  */
 export function saveLandingReturnPosition(section: string): void {
@@ -49,7 +72,7 @@ export function saveLandingReturnPosition(section: string): void {
   const validSection = getValidReturnSection(section);
   if (!validSection) return;
 
-  const scrollY = window.scrollY;
+  const scrollY = getLandingContentScrollY();
   const payload: SavedLandingReturnState = {
     section: validSection,
     scrollY: Number.isFinite(scrollY) ? Math.max(0, scrollY) : 0,
@@ -180,7 +203,10 @@ export function getLandingSectionScrollY(targetId: string): number | null {
   const elem = document.getElementById(targetId);
   if (!elem) return null;
 
-  return Math.max(0, Math.round(elem.getBoundingClientRect().top + window.scrollY));
+  return Math.max(
+    0,
+    Math.round(elem.getBoundingClientRect().top + getLandingContentScrollY())
+  );
 }
 
 /**
@@ -189,13 +215,15 @@ export function getLandingSectionScrollY(targetId: string): number | null {
 export function applyImmediateLandingScroll(targetY: number): number {
   if (typeof window === "undefined") return 0;
 
-  const maxScroll = Math.max(
-    0,
-    document.documentElement.scrollHeight - window.innerHeight
-  );
-  const clampedY = Math.min(maxScroll, Math.max(0, targetY));
+  const clampedY = Math.min(getMaxContentScrollY(), Math.max(0, targetY));
+  const smoother = ScrollSmoother.get();
 
-  window.scrollTo({ top: clampedY, behavior: "auto" });
+  if (smoother) {
+    smoother.scrollTop(clampedY);
+  } else {
+    window.scrollTo({ top: clampedY, behavior: "auto" });
+  }
+
   ScrollTrigger.update();
   window.dispatchEvent(new Event("rintik:scroll-update"));
 
@@ -207,7 +235,7 @@ export interface ScrollToLandingOptions {
 }
 
 /**
- * Scrolls to a landing page section using native hardware-accelerated window scroll.
+ * Scrolls to a landing page section using `ScrollSmoother` when active or native scroll fallback.
  * For `"tentang"`, targets the settled red card state (SS4) inside `story-master`.
  */
 export function scrollToLandingSection(
@@ -220,7 +248,6 @@ export function scrollToLandingSection(
     "(prefers-reduced-motion: reduce)"
   ).matches;
   const smooth = !options.immediate && !prefersReducedMotion;
-  const behavior: ScrollBehavior = smooth ? "smooth" : "auto";
 
   const notifyScrollListeners = () => {
     window.requestAnimationFrame(() => {
@@ -231,6 +258,29 @@ export function scrollToLandingSection(
   const targetY = getLandingSectionScrollY(targetId);
   if (targetY === null) return;
 
-  window.scrollTo({ top: targetY, behavior });
+  const clampedY = Math.min(getMaxContentScrollY(), Math.max(0, targetY));
+  const smoother = ScrollSmoother.get();
+
+  if (smoother) {
+    if (smoother.paused()) {
+      smoother.paused(false);
+    }
+
+    if (!smooth) {
+      smoother.scrollTop(clampedY);
+      ScrollTrigger.update();
+    } else {
+      const maxContent = getMaxContentScrollY();
+      const stEnd = smoother.scrollTrigger?.end ?? 0;
+      const windowTargetY =
+        maxContent > 0 && stEnd > 0 ? (clampedY / maxContent) * stEnd : clampedY;
+      window.scrollTo({ top: windowTargetY, behavior: "auto" });
+    }
+    notifyScrollListeners();
+    return;
+  }
+
+  const behavior: ScrollBehavior = smooth ? "smooth" : "auto";
+  window.scrollTo({ top: clampedY, behavior });
   notifyScrollListeners();
 }

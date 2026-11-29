@@ -375,7 +375,7 @@ export function KecamatanChart() {
                           ref={(el) => {
                             districtCountRefs.current[index] = el;
                           }}
-                          className="font-extrabold text-[13px] text-stone-900 tabular-nums sm:w-10 sm:text-right"
+                          className="font-extrabold text-[13px] text-stone-900 tabular-nums min-w-[2.4rem] sm:w-10 text-right"
                         >
                           {formatCountId(district.count)}
                         </span>

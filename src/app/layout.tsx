@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
 import { Loader } from "@/components/landing/Loader";
+import { HardReloadWatcher } from "@/components/map/HardReloadWatcher";
 import "./globals.css";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -59,6 +60,7 @@ export default function RootLayout({
       className={`${plusJakartaSans.variable} ${jetbrainsMono.variable} h-full antialiased bg-bg-cream`}
     >
       <body className="min-h-full flex flex-col bg-bg-cream text-stone-900">
+        <HardReloadWatcher />
         <Loader />
         {children}
       </body>

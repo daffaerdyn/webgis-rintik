@@ -4,11 +4,12 @@ import { useRef } from "react";
 import Image from "next/image";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { ScrollSmoother } from "gsap/ScrollSmoother";
 import { useGSAP } from "@gsap/react";
 import { useScrollVersion } from "./SmoothScroll";
 
 if (typeof window !== "undefined") {
-  gsap.registerPlugin(ScrollTrigger, useGSAP);
+  gsap.registerPlugin(ScrollTrigger, ScrollSmoother, useGSAP);
 }
 
 export function Story() {
@@ -94,10 +95,12 @@ export function Story() {
             return -(window.innerHeight * 0.5 + measuredHalf + 45);
           };
 
+          const hasSmoother = Boolean(ScrollSmoother.get());
+
           const getMasterPinDistance = () => {
-            if (window.innerWidth < 768) return "+=950";
-            if (window.innerWidth < 1024) return "+=1150";
-            return "+=1400";
+            if (window.innerWidth < 768) return "+=1200";
+            if (window.innerWidth < 1024) return "+=1450";
+            return "+=1680";
           };
 
           // Kalkulasi dinamis jarak vertikal & skala menuju slot tengah Features (#fungsi-map-slot)
@@ -193,6 +196,7 @@ export function Story() {
               end: "top top",
               scrub: true,
               invalidateOnRefresh: true,
+              refreshPriority: 3,
             },
           });
 
@@ -262,9 +266,10 @@ export function Story() {
               end: getMasterPinDistance,
               pin: true,
               pinSpacing: true,
-              anticipatePin: isTouchPrimary ? 0 : 1,
-              scrub: isTouchPrimary ? true : 0.18,
+              anticipatePin: hasSmoother || isTouchPrimary ? 0 : 1,
+              scrub: hasSmoother || isTouchPrimary ? true : 0.18,
               invalidateOnRefresh: true,
+              refreshPriority: 2,
             },
           });
 
@@ -272,12 +277,12 @@ export function Story() {
             masterTl
               .to(
                 photoLeftRef.current,
-                { y: -10, duration: 0.25, ease: "none" },
+                { y: -8, duration: 0.28, ease: "none" },
                 0
               )
               .to(
                 photoRightRef.current,
-                { y: 10, duration: 0.25, ease: "none" },
+                { y: 8, duration: 0.28, ease: "none" },
                 0
               )
               .to(
@@ -287,10 +292,10 @@ export function Story() {
                   y: -56,
                   opacity: 0,
                   scale: 0.91,
-                  duration: 1.0,
+                  duration: 1.1,
                   ease: "power1.inOut",
                 },
-                0.2
+                0.28
               )
               .to(
                 photoRightRef.current,
@@ -299,10 +304,10 @@ export function Story() {
                   y: 56,
                   opacity: 0,
                   scale: 0.91,
-                  duration: 1.0,
+                  duration: 1.1,
                   ease: "power1.inOut",
                 },
-                0.2
+                0.28
               );
           }
 
@@ -311,19 +316,19 @@ export function Story() {
               storyTextShiftRef.current,
               {
                 x: getShiftTextX,
-                duration: 1.4,
+                duration: 1.45,
                 ease: "sine.inOut",
               },
-              0.25
+              0.3
             )
             .to(
               mapShiftRef.current,
               {
                 x: getShiftMapX,
-                duration: 1.4,
+                duration: 1.45,
                 ease: "sine.inOut",
               },
-              0.25
+              0.3
             )
             .fromTo(
               redBgRef.current,
@@ -335,7 +340,7 @@ export function Story() {
                 duration: 1.1,
                 ease: "power2.out",
               },
-              1.25
+              1.35
             )
             .to(
               storyTextRedRef.current,
@@ -344,7 +349,7 @@ export function Story() {
                 duration: 0.95,
                 ease: "power1.out",
               },
-              1.3
+              1.4
             )
             .to(
               storyTextWhiteRef.current,
@@ -353,9 +358,9 @@ export function Story() {
                 duration: 0.95,
                 ease: "power1.out",
               },
-              1.3
+              1.4
             )
-            .to({}, { duration: 0.3 }, 2.35);
+            .to({}, { duration: 0.4 }, 2.45);
 
           // ------------------------------------------------------------------
           // TAHAP LANJUTAN (DESKTOP >= 1024px): TRANSFER PETA KE #fungsi
@@ -374,6 +379,7 @@ export function Story() {
                     : "+=700",
                 scrub: true,
                 invalidateOnRefresh: true,
+                refreshPriority: 1,
               },
             });
 
@@ -577,7 +583,7 @@ export function Story() {
                       loading="eager"
                       decoding="async"
                       sizes="(max-width: 640px) 210px, (max-width: 768px) 190px, (max-width: 1024px) 220px, 330px"
-                      className="object-contain drop-shadow-md"
+                      className="object-contain"
                     />
                   </div>
                 </div>

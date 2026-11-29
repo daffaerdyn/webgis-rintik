@@ -4,7 +4,6 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import * as maplibregl from "maplibre-gl";
 import MapCore, {
   BOGOR_COORDINATES,
-  type OpenFreeMapStyleType,
 } from "./MapCore";
 import GeoLayers from "./GeoLayers";
 import PinLayer from "./PinLayer";
@@ -22,6 +21,7 @@ import PengunjungUI, {
   type UmkmItem,
   type VisitorSidebarState,
 } from "./PengunjungUI";
+import { GUIDE_STORAGE_KEYS, useMapGuideState } from "./MapGuideModal";
 import {
   compareUmkmItems,
   matchesPriceFilter,
@@ -78,6 +78,11 @@ export function Pengunjung() {
   const [isRadiusOpen, setIsRadiusOpen] = useState(false);
   const [isStatisticsOpen, setIsStatisticsOpen] = useState(false);
   const [isLayersOpen, setIsLayersOpen] = useState(false);
+  const {
+    isGuideOpen,
+    closeGuide: handleCloseGuide,
+    toggleGuide: handleToggleGuide,
+  } = useMapGuideState(GUIDE_STORAGE_KEYS.pengunjung);
 
   // Sidebar States (1: LIST, 2: DETAIL, 3: ROUTE, 4: EMPTY)
   const [sidebarState, setSidebarState] = useState<VisitorSidebarState>("LIST");
@@ -89,8 +94,6 @@ export function Pengunjung() {
   const [showJalan, setShowJalan] = useState(false);
   const [showSekolah, setShowSekolah] = useState(true);
   const [showPermukiman, setShowPermukiman] = useState(false);
-  const [showOvertureBuildings, setShowOvertureBuildings] = useState(true);
-  const [basemapStyle, setBasemapStyle] = useState<OpenFreeMapStyleType>("bright");
 
   // Rute Navigasi State
   const [routeMode, setRouteMode] = useState<TransportMode>("motor");
@@ -306,15 +309,14 @@ export function Pengunjung() {
 
     const isMobile = typeof window !== "undefined" && window.innerWidth < 640;
     const viewportW = typeof window !== "undefined" ? window.innerWidth : 1280;
-    const viewportH = typeof window !== "undefined" ? window.innerHeight : 720;
     const reducedMotion =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     const padding = isMobile
       ? {
-          top: 96,
-          bottom: isLeftPanelOpenRef.current ? Math.round(viewportH * 0.48) : 64,
+          top: 100,
+          bottom: 84,
           left: 40,
           right: 40,
         }
@@ -375,10 +377,24 @@ export function Pengunjung() {
   }, [sidebarState, selectedUmkm, userCoords, routeMode, fitRouteBounds]);
 
   const handleFocusRoute = useCallback(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 640) {
+      isLeftPanelOpenRef.current = false;
+      setIsLeftPanelOpen(false);
+    }
     if (routeResult && routeResult.coordinates.length > 0) {
       fitRouteBounds(routeResult.coordinates);
     }
   }, [routeResult, fitRouteBounds]);
+
+  const handleToggleSetOrigin = useCallback(() => {
+    const next = !isSettingOrigin;
+    setIsSettingOrigin(next);
+    if (typeof window !== "undefined" && window.innerWidth < 640) {
+      const shouldShowSheet = !next;
+      isLeftPanelOpenRef.current = shouldShowSheet;
+      setIsLeftPanelOpen(shouldShowSheet);
+    }
+  }, [isSettingOrigin]);
 
   const handleSetSidebarState = useCallback((nextState: VisitorSidebarState) => {
     if (nextState !== "ROUTE") {
@@ -394,6 +410,10 @@ export function Pengunjung() {
       if (isSettingOrigin) {
         setUserCoords(coords);
         setIsSettingOrigin(false);
+        if (typeof window !== "undefined" && window.innerWidth < 640) {
+          isLeftPanelOpenRef.current = true;
+          setIsLeftPanelOpen(true);
+        }
       }
     },
     [isSettingOrigin]
@@ -405,7 +425,12 @@ export function Pengunjung() {
     setIsSettingOrigin(false);
     setRouteResult(null);
     setSidebarState("DETAIL");
+    isLeftPanelOpenRef.current = true;
     setIsLeftPanelOpen(true);
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      isStatisticsOpenRef.current = false;
+      setIsStatisticsOpen(false);
+    }
 
     if (mapRef.current) {
       mapRef.current.easeTo({
@@ -474,7 +499,12 @@ export function Pengunjung() {
     setSearchKeyword(value);
     setIsSettingOrigin(false);
     setSidebarState((prev) => (prev === "DETAIL" || prev === "EMPTY" || prev === "ROUTE" ? "LIST" : prev));
+    isLeftPanelOpenRef.current = true;
     setIsLeftPanelOpen(true);
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      isStatisticsOpenRef.current = false;
+      setIsStatisticsOpen(false);
+    }
   }, []);
 
   // Handler Pilih Kecamatan (otomatis reset kelurahan ke "Semua")
@@ -511,8 +541,7 @@ export function Pengunjung() {
       <MapCore
         center={BOGOR_COORDINATES.center}
         zoom={BOGOR_COORDINATES.defaultZoom}
-        basemapStyle={basemapStyle}
-        showOvertureBuildings={showOvertureBuildings}
+        attributionVariant="bottom-center"
         onMapReady={(map) => {
           mapRef.current = map;
         }}
@@ -633,6 +662,13 @@ export function Pengunjung() {
         }}
         isLayersOpen={isLayersOpen}
         onToggleLayers={() => setIsLayersOpen((prev) => !prev)}
+        isGuideOpen={isGuideOpen}
+        onToggleGuide={() => {
+          setIsFilterOpen(false);
+          setIsRadiusOpen(false);
+          handleToggleGuide();
+        }}
+        onCloseGuide={handleCloseGuide}
         sidebarState={effectiveSidebarState}
         onSetSidebarState={handleSetSidebarState}
         umkmList={filteredUmkm}
@@ -649,7 +685,7 @@ export function Pengunjung() {
         onSelectRouteMode={setRouteMode}
         isRoutingLoading={isRoutingLoading}
         isSettingOrigin={isSettingOrigin}
-        onToggleSetOrigin={() => setIsSettingOrigin((prev) => !prev)}
+        onToggleSetOrigin={handleToggleSetOrigin}
         onFocusRoute={handleFocusRoute}
         showUmkm={showUmkm}
         onToggleShowUmkm={() => setShowUmkm((prev) => !prev)}
@@ -661,10 +697,6 @@ export function Pengunjung() {
         onToggleShowSekolah={() => setShowSekolah((prev) => !prev)}
         showPermukiman={showPermukiman}
         onToggleShowPermukiman={() => setShowPermukiman((prev) => !prev)}
-        showOvertureBuildings={showOvertureBuildings}
-        onToggleOvertureBuildings={() => setShowOvertureBuildings((prev) => !prev)}
-        basemapStyle={basemapStyle}
-        onChangeBasemapStyle={setBasemapStyle}
         onRecenterUser={handleRecenterUser}
         onZoomIn={handleZoomIn}
         onZoomOut={handleZoomOut}

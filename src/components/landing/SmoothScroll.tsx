@@ -11,6 +11,7 @@ import {
 } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { ScrollSmoother } from "gsap/ScrollSmoother";
 import { useGSAP } from "@gsap/react";
 import {
   applyImmediateLandingScroll,
@@ -23,7 +24,7 @@ const useIsomorphicLayoutEffect =
   typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 if (typeof window !== "undefined") {
-  gsap.registerPlugin(ScrollTrigger, useGSAP);
+  gsap.registerPlugin(ScrollTrigger, ScrollSmoother, useGSAP);
   ScrollTrigger.config({
     ignoreMobileResize: true,
     limitCallbacks: true,
@@ -34,7 +35,7 @@ const LandingScrollContext = createContext<number>(0);
 
 /**
  * Returns a positive revision number once `SmoothScroll` has initialized
- * native compositor-threaded scrolling & ScrollTrigger coordination.
+ * ScrollSmoother momentum & ScrollTrigger coordination.
  */
 export function useScrollVersion(): number {
   return useContext(LandingScrollContext);
@@ -42,10 +43,16 @@ export function useScrollVersion(): number {
 
 interface SmoothScrollProps {
   children: ReactNode;
+  isMenuOpen?: boolean;
 }
 
-export function SmoothScroll({ children }: SmoothScrollProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
+export function SmoothScroll({
+  children,
+  isMenuOpen = false,
+}: SmoothScrollProps) {
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const smootherRef = useRef<ScrollSmoother | null>(null);
   const restoreCurtainRef = useRef<HTMLDivElement>(null);
   const restoringRef = useRef(false);
   const [scrollVersion, setScrollVersion] = useState(0);
@@ -71,8 +78,51 @@ export function SmoothScroll({ children }: SmoothScrollProps) {
 
   useGSAP(
     () => {
+      if (
+        typeof window === "undefined" ||
+        !wrapperRef.current ||
+        !contentRef.current
+      ) {
+        return;
+      }
+
       let isDisposed = false;
       let refreshRaf = 0;
+
+      const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+      const isTouchOnly = ScrollTrigger.isTouch === 1;
+      const scrollFrameEvent = new Event("rintik:scroll-frame");
+
+      const initSmoother = () => {
+        smootherRef.current?.kill();
+        smootherRef.current = null;
+
+        if (motionQuery.matches) {
+          return;
+        }
+
+        // Weighted ScrollSmoother configuration:
+        // - `speed < 1` gently holds back wheel/swipe travel so choreography isn't rushed
+        // - `smooth` & `smoothTouch` interpolate all motion onto the same GSAP ticker as ScrollTrigger
+        smootherRef.current = ScrollSmoother.create({
+          wrapper: wrapperRef.current!,
+          content: contentRef.current!,
+          smooth: 1.5,
+          smoothTouch: 0.95,
+          speed: isTouchOnly ? 0.68 : 0.63,
+          ease: "expo.out",
+          ignoreMobileResize: true,
+          effects: false,
+          onUpdate: () => {
+            window.dispatchEvent(scrollFrameEvent);
+          },
+          onStop: () => {
+            window.dispatchEvent(scrollFrameEvent);
+          },
+        });
+      };
+
+      initSmoother();
 
       // Coalesce font-load and loader-dismiss refreshes into a single rAF pass
       const scheduleRefresh = () => {
@@ -85,13 +135,22 @@ export function SmoothScroll({ children }: SmoothScrollProps) {
         });
       };
 
+      const handleReducedMotionChange = () => {
+        initSmoother();
+        scheduleRefresh();
+      };
+
+      if (typeof motionQuery.addEventListener === "function") {
+        motionQuery.addEventListener("change", handleReducedMotionChange);
+      }
+
       window.addEventListener("rintik:loader-dismissed", scheduleRefresh);
 
       if (typeof document !== "undefined" && document.fonts?.ready) {
         document.fonts.ready.then(scheduleRefresh).catch(() => {});
       }
 
-      // Signal immediately that native compositor scroll + ScrollTrigger config are ready
+      // Signal immediately after ScrollSmoother sets ScrollTrigger.defaults({ scroller })
       queueMicrotask(() => {
         if (!isDisposed) {
           setScrollVersion((v) => v + 1);
@@ -101,11 +160,25 @@ export function SmoothScroll({ children }: SmoothScrollProps) {
       return () => {
         isDisposed = true;
         if (refreshRaf) window.cancelAnimationFrame(refreshRaf);
+        if (typeof motionQuery.removeEventListener === "function") {
+          motionQuery.removeEventListener("change", handleReducedMotionChange);
+        }
         window.removeEventListener("rintik:loader-dismissed", scheduleRefresh);
+        smootherRef.current?.kill();
+        smootherRef.current = null;
       };
     },
-    { scope: containerRef }
+    { scope: wrapperRef }
   );
+
+  // Pause background scroll while the full-width navigation drawer is open
+  useEffect(() => {
+    const smoother = smootherRef.current;
+    if (!smoother) return;
+    if (smoother.paused() !== isMenuOpen) {
+      smoother.paused(isMenuOpen);
+    }
+  }, [isMenuOpen]);
 
   // Restore exact saved scroll offset (or fallback section) behind the opaque cream curtain,
   // waiting until fonts and all child ScrollTriggers have settled so nothing shifts afterward.
@@ -143,8 +216,16 @@ export function SmoothScroll({ children }: SmoothScrollProps) {
     };
 
     if (!plan.section) {
-      revealCurtain();
+      // Ensure ScrollSmoother recalculates full height after all child pins mount
+      raf1 = window.requestAnimationFrame(() => {
+        if (isCancelled) return;
+        ScrollTrigger.refresh();
+        window.dispatchEvent(new Event("rintik:scroll-update"));
+        revealCurtain();
+      });
       return () => {
+        isCancelled = true;
+        window.cancelAnimationFrame(raf1);
         window.clearTimeout(fadeTimer);
       };
     }
@@ -174,7 +255,9 @@ export function SmoothScroll({ children }: SmoothScrollProps) {
           raf3 = window.requestAnimationFrame(() => {
             if (isCancelled) return;
 
-            if (Math.abs(window.scrollY - appliedY) > 0.5) {
+            const currentY =
+              ScrollSmoother.get()?.scrollTop() ?? window.scrollY;
+            if (Math.abs(currentY - appliedY) > 0.5) {
               applyImmediateLandingScroll(appliedY);
             }
 
@@ -210,8 +293,18 @@ export function SmoothScroll({ children }: SmoothScrollProps) {
         aria-hidden="true"
         className="fixed inset-0 z-[95] bg-bg-cream pointer-events-none opacity-0 invisible"
       />
-      <div ref={containerRef} className="relative z-10 w-full bg-transparent">
-        {children}
+      <div
+        id="smooth-wrapper"
+        ref={wrapperRef}
+        className="relative z-10 w-full bg-transparent"
+      >
+        <div
+          id="smooth-content"
+          ref={contentRef}
+          className="w-full bg-transparent"
+        >
+          {children}
+        </div>
       </div>
     </LandingScrollContext.Provider>
   );

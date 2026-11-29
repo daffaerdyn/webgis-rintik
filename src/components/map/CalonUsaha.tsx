@@ -4,7 +4,6 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from "react"
 import type * as maplibregl from "maplibre-gl";
 import MapCore, {
   BOGOR_COORDINATES,
-  type OpenFreeMapStyleType,
 } from "./MapCore";
 import GeoLayers from "./GeoLayers";
 import PinLayer from "./PinLayer";
@@ -28,6 +27,16 @@ import type { UmkmItem } from "./PengunjungUI";
 import CalonUsahaUI, {
   type AnalysisResultData,
 } from "./CalonUsahaUI";
+import { GUIDE_STORAGE_KEYS, useMapGuideState } from "./MapGuideModal";
+import {
+  buildJalanSearchEntries,
+  buildSekolahSearchEntries,
+  buildWilayahSearchEntries,
+  extractOuterRings,
+  isPointInPolygonRings,
+  type LocationSearchEntry,
+} from "@/lib/locationSearch";
+import type { FeatureCollection } from "geojson";
 
 export function CalonUsaha() {
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -51,6 +60,11 @@ export function CalonUsaha() {
   // Panel & Modal Toggles
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [isResultPanelOpen, setIsResultPanelOpen] = useState(false);
+  const {
+    isGuideOpen,
+    closeGuide: handleCloseGuide,
+    toggleGuide: handleToggleGuide,
+  } = useMapGuideState(GUIDE_STORAGE_KEYS.calonUsaha);
   const [guardrailWarning, setGuardrailWarning] = useState<string | null>(null);
 
   // Dataset objek pendukung untuk proximity analysis (PRD FR-17).
@@ -70,11 +84,10 @@ export function CalonUsaha() {
   const [showJalan, setShowJalan] = useState(false);
   const [showSekolah, setShowSekolah] = useState(true);
   const [showPermukiman, setShowPermukiman] = useState(false);
-  const [showOvertureBuildings, setShowOvertureBuildings] = useState(true);
-  const [basemapStyle, setBasemapStyle] = useState<OpenFreeMapStyleType>("bright");
 
   // Batas wilayah Kota Bogor (polygon rings) untuk validasi point-in-polygon presisi
   const bogorPolygonsRef = useRef<number[][][]>([]);
+  const [wilayahSearchEntries, setWilayahSearchEntries] = useState<LocationSearchEntry[]>([]);
 
   // Zoom Actions (+ / -)
   const handleZoomIn = useCallback(() => {
@@ -133,35 +146,34 @@ export function CalonUsaha() {
     };
   }, []);
 
-  // 1b. Muat GeoJSON Batas Wilayah Kota Bogor untuk validasi point-in-polygon presisi
+  // 1b. Muat GeoJSON Batas Wilayah Kota Bogor untuk validasi point-in-polygon & indeks pencarian wilayah
   useEffect(() => {
+    let isMounted = true;
     async function loadBoundary() {
       try {
         const res = await fetch("/data/ADMINISTRASIDESA_AR_25K_KotaBogor.geojson");
         if (res.ok) {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const json = await res.json() as any;
-          if (json.features && Array.isArray(json.features)) {
-            const rings: number[][][] = [];
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            json.features.forEach((f: any) => {
-              const g = f.geometry;
-              if (g?.type === "Polygon") {
-                rings.push(g.coordinates[0]); // outer ring only
-              } else if (g?.type === "MultiPolygon") {
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                g.coordinates.forEach((poly: any) => rings.push(poly[0]));
-              }
-            });
-            bogorPolygonsRef.current = rings;
-          }
+          const json = (await res.json()) as FeatureCollection;
+          if (!isMounted) return;
+          bogorPolygonsRef.current = extractOuterRings(json);
+          setWilayahSearchEntries(buildWilayahSearchEntries(json));
         }
       } catch (err) {
         console.warn("Gagal memuat GeoJSON batas wilayah:", err);
       }
     }
     loadBoundary();
+    return () => {
+      isMounted = false;
+    };
   }, []);
+
+  // Indeks pencarian lokasi lokal (Kecamatan, Kelurahan, Ruas Jalan, Sekolah/Kampus)
+  const locationSearchEntries = useMemo<LocationSearchEntry[]>(() => {
+    const jalanEntries = jalanData ? buildJalanSearchEntries(jalanData) : [];
+    const sekolahEntries = sekolahData ? buildSekolahSearchEntries(sekolahData) : [];
+    return [...wilayahSearchEntries, ...jalanEntries, ...sekolahEntries];
+  }, [wilayahSearchEntries, jalanData, sekolahData]);
 
   // 2. Spatial query UMKM sejenis di dalam buffer (PRD FR-15/FR-16).
   //    Dihitung sinkron dari parameter terbaru -> hasil tidak pernah tertinggal (FR-19, AC-16).
@@ -250,18 +262,7 @@ export function CalonUsaha() {
       const b = BOGOR_COORDINATES.bounds;
       return lat >= b.minLat && lat <= b.maxLat && lng >= b.minLng && lng <= b.maxLng;
     }
-    for (const ring of polygons) {
-      let inside = false;
-      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-        const xi = ring[i][0], yi = ring[i][1]; // [lng, lat]
-        const xj = ring[j][0], yj = ring[j][1];
-        const intersect = ((yi > lat) !== (yj > lat)) &&
-          (lng < (xj - xi) * (lat - yi) / (yj - yi) + xi);
-        if (intersect) inside = !inside;
-      }
-      if (inside) return true;
-    }
-    return false;
+    return isPointInPolygonRings(lat, lng, polygons);
   }, []);
 
   // 5. Handler Klik Peta (Langkah 2: Tentukan Titik Usaha)
@@ -297,6 +298,46 @@ export function CalonUsaha() {
           duration: 450,
         });
       }
+    },
+    [selectedCategory, isInsideBogor]
+  );
+
+  // 5a. Handler Pilih Lokasi dari Search Box (Kecamatan, Kelurahan, Jalan, Sekolah)
+  const handleSelectSearchLocation = useCallback(
+    (entry: LocationSearchEntry) => {
+      const targetZoom = entry.type === "kecamatan" ? 13.8 : 15.6;
+      if (mapRef.current) {
+        mapRef.current.easeTo({
+          center: [entry.lng, entry.lat],
+          zoom: targetZoom,
+          duration: 550,
+        });
+      }
+
+      if (!selectedCategory) {
+        setGuardrailWarning(
+          `Area ${entry.label} ditemukan. Pilih dulu kategori UMKM-Mu untuk menaruh titik.`
+        );
+        setIsCategoryModalOpen(true);
+        return;
+      }
+
+      if (!isInsideBogor(entry.lat, entry.lng)) {
+        setGuardrailWarning(
+          "Lokasi berada di luar wilayah Kota Bogor. Silakan pilih titik di dalam Kota Bogor."
+        );
+        return;
+      }
+
+      setCandidatePoint({ lat: entry.lat, lng: entry.lng });
+      setCurrentStep(3);
+      setGuardrailWarning(null);
+      setIsResultPanelOpen(true);
+      if (typeof window !== "undefined" && window.innerWidth < 1024) {
+        setIsLeftPanelOpen(false);
+      }
+      setSelectedCompetitor(null);
+      setCompetitorSidebarState("LIST");
     },
     [selectedCategory, isInsideBogor]
   );
@@ -454,8 +495,6 @@ export function CalonUsaha() {
       <MapCore
         center={BOGOR_COORDINATES.center}
         zoom={BOGOR_COORDINATES.defaultZoom}
-        basemapStyle={basemapStyle}
-        showOvertureBuildings={showOvertureBuildings}
         onMapReady={(map) => {
           mapRef.current = map;
         }}
@@ -539,6 +578,8 @@ export function CalonUsaha() {
         onResetParameters={handleResetParameters}
         onRecenterUser={handleRecenterUser}
         onRecenterBogor={handleRecenterBogor}
+        locationSearchEntries={locationSearchEntries}
+        onSelectSearchLocation={handleSelectSearchLocation}
         isLeftPanelOpen={isLeftPanelOpen}
         onToggleLeftPanel={() => {
           setIsLeftPanelOpen((prev) => {
@@ -557,6 +598,12 @@ export function CalonUsaha() {
         onRecenterCompetitor={handleRecenterCompetitor}
         isLayersOpen={isLayersOpen}
         onToggleLayers={() => setIsLayersOpen((prev) => !prev)}
+        isGuideOpen={isGuideOpen}
+        onToggleGuide={() => {
+          setIsCategoryModalOpen(false);
+          handleToggleGuide();
+        }}
+        onCloseGuide={handleCloseGuide}
         showUmkm={showUmkm}
         onToggleShowUmkm={() => setShowUmkm((prev) => !prev)}
         showWilayah={showWilayah}
@@ -567,10 +614,6 @@ export function CalonUsaha() {
         onToggleShowSekolah={() => setShowSekolah((prev) => !prev)}
         showPermukiman={showPermukiman}
         onToggleShowPermukiman={() => setShowPermukiman((prev) => !prev)}
-        showOvertureBuildings={showOvertureBuildings}
-        onToggleOvertureBuildings={() => setShowOvertureBuildings((prev) => !prev)}
-        basemapStyle={basemapStyle}
-        onChangeBasemapStyle={setBasemapStyle}
         onZoomIn={handleZoomIn}
         onZoomOut={handleZoomOut}
       />

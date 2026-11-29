@@ -158,6 +158,7 @@ export function Hero({}: HeroProps = {}) {
               end: "bottom top",
               scrub: true,
               invalidateOnRefresh: true,
+              refreshPriority: 4,
             },
           }
         );
@@ -178,6 +179,7 @@ export function Hero({}: HeroProps = {}) {
               end: "bottom top",
               scrub: true,
               invalidateOnRefresh: true,
+              refreshPriority: 4,
             },
           }
         );

@@ -3,6 +3,10 @@
 import { useEffect, useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import {
+  getLandingContentScrollY,
+  scrollToLandingSection,
+} from "./scrollNavigation";
 
 interface SplitLogoProps {
   isMenuOpen?: boolean;
@@ -53,6 +57,8 @@ export function SplitLogo({
     let lastMode: "all-white" | "all-red" | "split" | null = null;
     let lastSplitY: number | null = null;
     let lastCollision: boolean | null = null;
+    let lastCollisionScrollY = Number.NEGATIVE_INFINITY;
+    let forceCollisionCheck = true;
 
     const applyVisualState = (
       mode: "all-white" | "all-red" | "split",
@@ -115,6 +121,7 @@ export function SplitLogo({
       collideEls = Array.from(
         document.querySelectorAll<HTMLElement>("[data-collide='true']")
       );
+      forceCollisionCheck = true;
     };
 
     const evaluateContrast = () => {
@@ -131,9 +138,11 @@ export function SplitLogo({
         if (!logoRect) return;
       }
 
-      // 2. Fast-path Hero seam check using cached heroHeight + window.scrollY (ZERO DOM reads!)
+      const visualScrollY = getLandingContentScrollY();
+
+      // 2. Fast-path Hero seam check using cached heroHeight + visualScrollY (ZERO DOM reads!)
       if (heroHeight > 0) {
-        const heroBottom = heroHeight - window.scrollY;
+        const heroBottom = heroHeight - visualScrollY;
         if (heroBottom >= logoRect.bottom) {
           applyVisualState("all-white", null, false);
           return;
@@ -145,7 +154,18 @@ export function SplitLogo({
         }
       }
 
-      // 3. Below Hero: scan cached [data-collide='true'] elements (all reads before single write)
+      // 3. Below Hero: throttle bounding rect scans to >= 4px scroll travel (zero layout thrash on micro-coast frames)
+      if (
+        !forceCollisionCheck &&
+        lastMode !== "split" &&
+        lastCollision !== null &&
+        Math.abs(visualScrollY - lastCollisionScrollY) < 4
+      ) {
+        return;
+      }
+      forceCollisionCheck = false;
+      lastCollisionScrollY = visualScrollY;
+
       let hasCollision = false;
       for (let i = 0; i < collideEls.length; i++) {
         const el = collideEls[i];
@@ -186,6 +206,9 @@ export function SplitLogo({
     refreshGeometryCache();
     evaluateContrast();
 
+    window.addEventListener("rintik:scroll-frame", evaluateContrast, {
+      passive: true,
+    });
     window.addEventListener("scroll", scheduleEvaluate, { passive: true });
     window.addEventListener("rintik:scroll-update", onResizeOrLayout, {
       passive: true,
@@ -196,6 +219,7 @@ export function SplitLogo({
     window.addEventListener("resize", onResizeOrLayout, { passive: true });
 
     return () => {
+      window.removeEventListener("rintik:scroll-frame", evaluateContrast);
       window.removeEventListener("scroll", scheduleEvaluate);
       window.removeEventListener("rintik:scroll-update", onResizeOrLayout);
       window.removeEventListener("rintik:loader-dismissed", onResizeOrLayout);
@@ -204,6 +228,12 @@ export function SplitLogo({
     };
   }, [isMenuOpen]);
 
+  const handleLogoLinkClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+    onLogoClick?.();
+    scrollToLandingSection("beranda");
+  };
+
   return (
     <div
       ref={containerRef}
@@ -211,7 +241,7 @@ export function SplitLogo({
     >
       <Link
         href="#beranda"
-        onClick={onLogoClick}
+        onClick={handleLogoLinkClick}
         aria-label="Logo RINTIK - Kembali ke Beranda"
         className="relative block w-full h-auto outline-none focus:outline-none focus-visible:outline-none select-none"
       >

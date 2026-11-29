@@ -28,14 +28,15 @@ import {
   ExternalLink,
   LocateFixed,
   Info,
+  HelpCircle,
 } from "lucide-react";
 import {
   buildGoogleMapsDirectionsUrl,
   type TransportMode,
   type RouteResult,
 } from "./MapRoutingService";
-import type { OpenFreeMapStyleType } from "./MapCore";
-import Basemap from "./Basemap";
+import LayerPetaDrawer from "./LayerPetaDrawer";
+import MapGuideModal from "./MapGuideModal";
 import Select, { type SelectOption } from "./Select";
 import {
   KATEGORI_RINTIK,
@@ -58,6 +59,7 @@ import {
 import UmkmDetail, { UmkmRatingHarga } from "./UmkmDetail";
 import { isKoordinatKelurahan } from "@/lib/umkmData";
 import { useMapBackHref } from "./useMapBackHref";
+import { useBottomSheetDrag } from "./useBottomSheetDrag";
 import { armLandingReturn } from "@/components/landing/scrollNavigation";
 
 export interface UmkmItem {
@@ -139,6 +141,9 @@ export interface PengunjungUIProps {
   onToggleStatistics: () => void;
   isLayersOpen: boolean;
   onToggleLayers: () => void;
+  isGuideOpen: boolean;
+  onToggleGuide: () => void;
+  onCloseGuide: () => void;
 
   // Sidebar States (1: LIST, 2: DETAIL, 3: ROUTE, 4: EMPTY)
   sidebarState: VisitorSidebarState;
@@ -176,10 +181,6 @@ export interface PengunjungUIProps {
   onToggleShowSekolah: () => void;
   showPermukiman: boolean;
   onToggleShowPermukiman: () => void;
-  showOvertureBuildings?: boolean;
-  onToggleOvertureBuildings?: () => void;
-  basemapStyle?: OpenFreeMapStyleType;
-  onChangeBasemapStyle?: (style: OpenFreeMapStyleType) => void;
 
   // Recenter & Zoom Actions
   onRecenterUser: () => void;
@@ -225,6 +226,9 @@ export function PengunjungUI({
   onToggleStatistics,
   isLayersOpen,
   onToggleLayers,
+  isGuideOpen,
+  onToggleGuide,
+  onCloseGuide,
   sidebarState,
   onSetSidebarState,
   umkmList,
@@ -253,10 +257,6 @@ export function PengunjungUI({
   onToggleShowSekolah,
   showPermukiman,
   onToggleShowPermukiman,
-  showOvertureBuildings,
-  onToggleOvertureBuildings,
-  basemapStyle,
-  onChangeBasemapStyle,
   onRecenterUser,
   onZoomIn,
   onZoomOut,
@@ -266,6 +266,26 @@ export function PengunjungUI({
   const filterModalRef = useRef<HTMLDivElement | null>(null);
   const radiusButtonRef = useRef<HTMLButtonElement | null>(null);
   const radiusModalRef = useRef<HTMLDivElement | null>(null);
+
+  const {
+    setPanelEl: setLeftPanelEl,
+    setScrollEl: setLeftScrollEl,
+    handlePointerDown: handleLeftPointerDown,
+    shouldSuppressClick: shouldSuppressLeftClick,
+  } = useBottomSheetDrag({
+    isOpen: isLeftPanelOpen,
+    onClose: onToggleLeftPanel,
+  });
+
+  const {
+    setPanelEl: setStatsPanelEl,
+    setScrollEl: setStatsScrollEl,
+    handlePointerDown: handleStatsPointerDown,
+    shouldSuppressClick: shouldSuppressStatsClick,
+  } = useBottomSheetDrag({
+    isOpen: isStatisticsOpen,
+    onClose: onToggleStatistics,
+  });
 
   useEffect(() => {
     if (!isFilterOpen && !isRadiusOpen) return;
@@ -505,16 +525,32 @@ export function PengunjungUI({
             <Search className="w-3.5 h-3.5 text-[var(--ink-muted)] shrink-0" />
           </div>
 
-          {/* MOBILE-ONLY STATISTIK BUTTON */}
+          {/* MOBILE-ONLY PANDUAN (?) & STATISTIK BUTTONS */}
+          <button
+            type="button"
+            onClick={onToggleGuide}
+            aria-label="Panduan Penggunaan"
+            aria-expanded={isGuideOpen}
+            className={`sm:hidden flex items-center justify-center w-9 h-9 rounded-full shadow-md border transition-colors shrink-0 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] cursor-pointer ${
+              isGuideOpen
+                ? "bg-[var(--brand-orange)] text-[var(--ink-on-dark)] border-[var(--brand-orange)]"
+                : "bg-[var(--bg-surface-white)] text-[var(--ink-primary)] border-[var(--border-subtle)] hover:bg-[var(--color-bg)]"
+            }`}
+            title="Panduan Penggunaan & Legenda"
+          >
+            <HelpCircle className="w-4 h-4" />
+          </button>
+
           <button
             type="button"
             onClick={onToggleStatistics}
-            className={`sm:hidden flex items-center justify-center w-9 h-9 rounded-full shadow-md border transition-colors shrink-0 active:scale-[0.98] ${
+            className={`sm:hidden flex items-center justify-center w-9 h-9 rounded-full shadow-md border transition-colors shrink-0 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
               isStatisticsOpen
                 ? "bg-[var(--brand-red)] text-white border-[var(--brand-red)]"
                 : "bg-[var(--bg-surface-white)] text-[var(--brand-red)] border-[var(--border-subtle)]"
             }`}
             title="Statistik Persebaran"
+            aria-label="Statistik Persebaran"
           >
             <BarChart2 className="w-4 h-4" />
           </button>
@@ -919,8 +955,23 @@ export function PengunjungUI({
         </div>
       </div>
 
-      {/* 3. RIGHT FLOATING BUTTON: STATISTIK PERSEBARAN (Desktop & Tablet only, mobile uses row 1 button) */}
+      {/* 3. RIGHT FLOATING BUTTONS: PANDUAN (?) + STATISTIK PERSEBARAN (Desktop & Tablet only, mobile uses row 1 buttons) */}
       <div className="hidden sm:flex absolute top-3 right-3 pointer-events-auto items-center gap-2 z-20">
+        <button
+          type="button"
+          onClick={onToggleGuide}
+          aria-label="Panduan Penggunaan"
+          aria-expanded={isGuideOpen}
+          title="Panduan Penggunaan & Legenda"
+          className={`w-8 h-8 rounded-full shadow-lg border flex items-center justify-center transition-colors focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] cursor-pointer active:scale-[0.98] ${
+            isGuideOpen
+              ? "bg-[var(--brand-orange)] text-[var(--ink-on-dark)] border-[var(--brand-orange)]"
+              : "bg-[var(--bg-surface-white)] text-[var(--ink-primary)] border-[var(--border-subtle)] hover:bg-[var(--color-bg)]"
+          }`}
+        >
+          <HelpCircle className="w-4 h-4" />
+        </button>
+
         <button
           type="button"
           onClick={onToggleStatistics}
@@ -940,17 +991,31 @@ export function PengunjungUI({
       {/* 4. LEFT FLOATING PANEL (4 DISTINCT STATES) */}
       {isLeftPanelOpen && (
         <div
-          className={`absolute left-0 sm:left-3 right-0 sm:right-auto bottom-0 sm:bottom-3.5 w-full max-w-full sm:max-w-[280px] md:max-w-[290px] lg:max-w-[300px] xl:max-w-[310px] bg-[var(--bg-surface-white)] sm:rounded-2xl shadow-2xl border-t sm:border border-[var(--border-subtle)] flex flex-col pointer-events-auto overflow-hidden z-25 ${
-            sidebarState === "ROUTE"
-              ? "top-auto max-h-[50dvh] rounded-t-2xl sm:top-[84px] lg:top-[52px] sm:max-h-none"
-              : "top-[84px] lg:top-[52px]"
-          }`}
+          ref={setLeftPanelEl}
+          className="absolute left-0 sm:left-3 right-0 sm:right-auto bottom-0 sm:bottom-3.5 top-[88px] sm:top-[84px] lg:top-[52px] w-full max-w-full sm:max-w-[280px] md:max-w-[290px] lg:max-w-[300px] xl:max-w-[310px] bg-[var(--bg-surface-white)] rounded-t-[20px] sm:rounded-2xl shadow-lg sm:shadow-2xl border-t sm:border border-[var(--border-subtle)] flex flex-col pointer-events-auto overflow-hidden [contain:layout_style] rintik-sheet-transition z-25"
         >
+          {/* Mobile Bottom-Sheet Drag Handle */}
+          <div
+            onPointerDown={handleLeftPointerDown}
+            className={`sm:hidden flex items-center justify-center pt-2 pb-1 cursor-grab active:cursor-grabbing select-none touch-none shrink-0 ${
+              sidebarState === "EMPTY" ? "bg-[var(--bg-surface-white)]" : "bg-[var(--color-bg)]"
+            }`}
+            title="Geser ke bawah untuk menutup"
+          >
+            <span
+              aria-hidden="true"
+              className="block w-10 h-1 rounded-full bg-[var(--ink-muted)] opacity-40"
+            />
+          </div>
+
           {/* STATE 1: DAFTAR UMKM */}
           {sidebarState === "LIST" && (
-            <div className="flex flex-col h-full">
+            <div className="flex flex-col flex-1 min-h-0">
               {/* Header Panel */}
-              <div className="p-3 bg-[var(--color-bg)] border-b border-[var(--border-cream)] flex items-start justify-between gap-2">
+              <div
+                onPointerDown={handleLeftPointerDown}
+                className="px-3 pt-1.5 pb-2.5 sm:p-3 bg-[var(--color-bg)] border-b border-[var(--border-cream)] flex items-start justify-between gap-2 touch-none sm:touch-auto shrink-0"
+              >
                 <div className="min-w-0">
                   <h2 className="text-sm font-bold text-[var(--ink-primary)] leading-snug">
                     {totalFilteredCount.toLocaleString("id-ID")} UMKM di Kota Bogor
@@ -970,7 +1035,10 @@ export function PengunjungUI({
               </div>
 
               {/* Quick Sort Toolbar: Harga (none / naik / turun) & Rating (normal jarak / terbesar / terkecil) */}
-              <div className="px-3 py-1.5 bg-[var(--color-bg)] border-b border-[var(--border-cream)] flex items-center justify-between gap-1.5 flex-wrap">
+              <div
+                onPointerDown={handleLeftPointerDown}
+                className="px-3 py-1.5 bg-[var(--color-bg)] border-b border-[var(--border-cream)] flex items-center justify-between gap-1.5 flex-wrap touch-none sm:touch-auto shrink-0"
+              >
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="text-[10.5px] font-bold text-[var(--ink-muted)]">
                     Urutkan:
@@ -1067,8 +1135,9 @@ export function PengunjungUI({
 
               {/* Scrollable UMKM Card List */}
               <div
+                ref={setLeftScrollEl}
                 onScroll={handleListScroll}
-                className="flex-1 overflow-y-auto rintik-scroll p-2.5 space-y-2"
+                className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y rintik-scroll p-2.5 space-y-2"
               >
                 {isLoading ? (
                   <div className="p-5 text-center text-[var(--ink-muted)] text-xs motion-safe:animate-pulse">
@@ -1092,8 +1161,11 @@ export function PengunjungUI({
                     return (
                       <div
                         key={item.id_umkm}
-                        onClick={() => onSelectUmkm(item)}
-                        className="group flex flex-col gap-1 p-2.5 bg-[var(--bg-surface-white)] hover:bg-[var(--color-bg)] rounded-xl border border-[var(--border-subtle)] hover:border-[var(--brand-orange)] transition-colors cursor-pointer shadow-sm active:scale-[0.99]"
+                        onClick={() => {
+                          if (shouldSuppressLeftClick()) return;
+                          onSelectUmkm(item);
+                        }}
+                        className="rintik-list-card group flex flex-col gap-1 p-2.5 bg-[var(--bg-surface-white)] hover:bg-[var(--color-bg)] rounded-xl border border-[var(--border-subtle)] hover:border-[var(--brand-orange)] transition-colors cursor-pointer shadow-sm active:scale-[0.99]"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <h3 className="text-[13px] font-bold text-[var(--ink-primary)] truncate group-hover:text-[var(--brand-red)] leading-snug">
@@ -1147,7 +1219,7 @@ export function PengunjungUI({
               </div>
 
               {/* Panel Footer Count */}
-              <div className="p-2 bg-[var(--color-bg)] border-t border-[var(--border-cream)] text-center text-[11px] text-[var(--ink-muted)] font-medium">
+              <div className="p-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:pb-2 bg-[var(--color-bg)] border-t border-[var(--border-cream)] text-center text-[11px] text-[var(--ink-muted)] font-medium shrink-0">
                 Menampilkan {Math.min(umkmList.length, visibleCount).toLocaleString("id-ID")} dari {totalFilteredCount.toLocaleString("id-ID")} hasil ({totalDatasetCount.toLocaleString("id-ID")} UMKM) · Data {TANGGAL_VALIDASI_DATASET}
               </div>
             </div>
@@ -1155,9 +1227,12 @@ export function PengunjungUI({
 
           {/* STATE 2: DETAIL UMKM (Map Pengunjung-3) */}
           {sidebarState === "DETAIL" && selectedUmkm && (
-            <div className="flex flex-col h-full">
+            <div className="flex flex-col flex-1 min-h-0">
               {/* Back Link */}
-              <div className="p-2.5 bg-[var(--color-bg)] border-b border-[var(--border-cream)] flex items-center justify-between">
+              <div
+                onPointerDown={handleLeftPointerDown}
+                className="px-2.5 pt-1.5 pb-2 sm:p-2.5 bg-[var(--color-bg)] border-b border-[var(--border-cream)] flex items-center justify-between touch-none sm:touch-auto shrink-0"
+              >
                 <button
                   type="button"
                   onClick={() => onSetSidebarState("LIST")}
@@ -1176,7 +1251,10 @@ export function PengunjungUI({
               </div>
 
               {/* Detail Content */}
-              <div className="flex-1 overflow-y-auto rintik-scroll p-3 space-y-3">
+              <div
+                ref={setLeftScrollEl}
+                className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y rintik-scroll p-3 space-y-3"
+              >
                 {/* Title & Category Badge */}
                 <div>
                   <div className="flex items-start justify-between gap-2">
@@ -1209,14 +1287,14 @@ export function PengunjungUI({
               </div>
 
               {/* Action Buttons */}
-              <div className="p-2.5 bg-[var(--color-bg)] border-t border-[var(--border-cream)] flex gap-2">
+              <div className="p-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-2.5 bg-[var(--color-bg)] border-t border-[var(--border-cream)] flex gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => onSetSidebarState("ROUTE")}
                   title="Tampilkan pratinjau rute di peta RINTIK terlebih dahulu"
-                  className="flex-1 py-2 rounded-xl bg-[var(--brand-orange)] hover:bg-[var(--brand-orange-hover)] text-[var(--ink-on-dark)] text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                  className="flex-1 min-w-0 py-2 rounded-xl bg-[var(--brand-orange)] hover:bg-[var(--brand-orange-hover)] text-[var(--ink-on-dark)] text-xs font-bold transition-colors flex items-center justify-center gap-1.5 text-center leading-tight cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                 >
-                  <Navigation className="w-3.5 h-3.5" />
+                  <Navigation className="w-3.5 h-3.5 shrink-0" />
                   <span>Rute ke sini</span>
                 </button>
                 <button
@@ -1225,7 +1303,7 @@ export function PengunjungUI({
                     onRadiusChange(1000);
                     onSetSidebarState("LIST");
                   }}
-                  className="px-3 py-2 rounded-xl bg-[var(--bg-surface-white)] hover:bg-[var(--color-bg)] border border-[var(--border-subtle)] text-[var(--ink-primary)] text-xs font-semibold transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                  className="px-3 py-2 rounded-xl bg-[var(--bg-surface-white)] hover:bg-[var(--color-bg)] border border-[var(--border-subtle)] text-[var(--ink-primary)] text-xs font-semibold transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] shrink-0"
                 >
                   UMKM terdekat
                 </button>
@@ -1248,9 +1326,12 @@ export function PengunjungUI({
               useAddressQuery: isKelurahanCoord,
             });
             return (
-            <div className="flex flex-col h-full">
+            <div className="flex flex-col flex-1 min-h-0">
               {/* Back Link */}
-              <div className="p-2.5 bg-[var(--color-bg)] border-b border-[var(--border-cream)] flex items-center justify-between">
+              <div
+                onPointerDown={handleLeftPointerDown}
+                className="px-2.5 pt-1.5 pb-2 sm:p-2.5 bg-[var(--color-bg)] border-b border-[var(--border-cream)] flex items-center justify-between touch-none sm:touch-auto shrink-0"
+              >
                 <button
                   type="button"
                   onClick={() => onSetSidebarState("DETAIL")}
@@ -1271,7 +1352,10 @@ export function PengunjungUI({
               </div>
 
               {/* Route Parameters */}
-              <div className="p-3 flex-1 overflow-y-auto rintik-scroll space-y-2.5">
+              <div
+                ref={setLeftScrollEl}
+                className="p-3 pb-4 flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y rintik-scroll space-y-2.5"
+              >
                 <div>
                   <h2 className="text-sm font-bold text-[var(--ink-primary)] leading-snug">
                     Rute ke {selectedUmkm.nama_umkm}
@@ -1375,11 +1459,11 @@ export function PengunjungUI({
               </div>
 
               {/* Action Buttons: Rute di Peta RINTIK dulu, baru tombol buka Google Maps */}
-              <div className="p-2.5 bg-[var(--color-bg)] border-t border-[var(--border-cream)] flex gap-2">
+              <div className="p-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-2.5 bg-[var(--color-bg)] border-t border-[var(--border-cream)] flex gap-2 shrink-0 relative z-10">
                 <button
                   type="button"
                   onClick={onToggleSetOrigin}
-                  className={`py-2 px-2.5 rounded-xl text-xs font-semibold border transition-colors flex items-center justify-center gap-1 cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+                  className={`min-w-0 py-2 px-2.5 rounded-xl text-xs font-semibold border transition-colors flex items-center justify-center gap-1 text-center leading-tight cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
                     !isRoutingLoading && routeResult ? "flex-1" : "w-full"
                   } ${isSettingOrigin
                     ? "bg-[var(--brand-red)] text-[var(--ink-on-dark)] border-[var(--brand-red)]"
@@ -1399,7 +1483,7 @@ export function PengunjungUI({
                         ? "Buka Google Maps mencari nama dan alamat gerai ini"
                         : "Buka navigasi ke koordinat gerai di Google Maps"
                     }
-                    className="flex-1 py-2 px-2.5 rounded-xl bg-[var(--brand-orange)] hover:bg-[var(--brand-orange-hover)] text-[var(--ink-on-dark)] text-xs font-bold transition-colors flex items-center justify-center gap-1 cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                    className="flex-1 min-w-0 py-2 px-2.5 rounded-xl bg-[var(--brand-orange)] hover:bg-[var(--brand-orange-hover)] text-[var(--ink-on-dark)] text-xs font-bold transition-colors flex items-center justify-center gap-1 text-center leading-tight cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                   >
                     <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                     <span>Buka Google Maps</span>
@@ -1412,7 +1496,10 @@ export function PengunjungUI({
 
           {/* STATE 4: HASIL KOSONG (Map Pengunjung-5) */}
           {sidebarState === "EMPTY" && (
-            <div className="flex flex-col h-full justify-between p-4 text-center">
+            <div
+              onPointerDown={handleLeftPointerDown}
+              className="flex flex-col flex-1 min-h-0 justify-between p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-4 text-center touch-none sm:touch-auto"
+            >
               <div className="my-auto space-y-2.5">
                 <div className="w-10 h-10 rounded-full bg-[var(--color-bg)] text-[var(--brand-red)] flex items-center justify-center mx-auto border border-[var(--brand-red)]">
                   <Search className="w-5 h-5" />
@@ -1439,9 +1526,27 @@ export function PengunjungUI({
 
       {/* 5. RIGHT DRAWER: STATISTIK PERSEBARAN (Map Pengunjung-2) - LAYER PALING ATAS (z-50) */}
       {isStatisticsOpen && (
-        <div className="absolute top-[52px] right-0 sm:right-3 left-0 sm:left-auto bottom-0 sm:bottom-3.5 w-full max-w-full sm:max-w-[265px] md:max-w-[275px] xl:max-w-[285px] bg-[var(--bg-surface-white)] rounded-t-2xl sm:rounded-2xl shadow-2xl border-t sm:border border-[var(--border-subtle)] flex flex-col pointer-events-auto overflow-hidden z-50 animate-in fade-in duration-150">
+        <div
+          ref={setStatsPanelEl}
+          className="absolute top-auto bottom-0 left-0 right-0 max-h-[calc(100dvh-88px)] sm:top-[52px] sm:bottom-auto sm:left-auto sm:right-3 sm:max-h-[calc(100dvh-68px)] w-full max-w-full sm:max-w-[265px] md:max-w-[275px] xl:max-w-[285px] bg-[var(--bg-surface-white)] rounded-t-[20px] sm:rounded-2xl shadow-lg sm:shadow-2xl border-t sm:border border-[var(--border-subtle)] flex flex-col pointer-events-auto overflow-hidden [contain:layout_style] rintik-sheet-transition z-50"
+        >
+          {/* Mobile Bottom-Sheet Drag Handle */}
+          <div
+            onPointerDown={handleStatsPointerDown}
+            className="sm:hidden flex items-center justify-center pt-2 pb-1 bg-[var(--color-bg)] cursor-grab active:cursor-grabbing select-none touch-none shrink-0"
+            title="Geser ke bawah untuk menutup"
+          >
+            <span
+              aria-hidden="true"
+              className="block w-10 h-1 rounded-full bg-[var(--ink-muted)] opacity-40"
+            />
+          </div>
+
           {/* Header */}
-          <div className="px-3.5 py-2.5 bg-[var(--color-bg)] border-b border-[var(--border-cream)] flex items-center justify-between">
+          <div
+            onPointerDown={handleStatsPointerDown}
+            className="px-3.5 pt-1.5 pb-2.5 sm:py-2.5 bg-[var(--color-bg)] border-b border-[var(--border-cream)] flex items-center justify-between touch-none sm:touch-auto shrink-0"
+          >
             <div className="flex items-center gap-1.5 text-xs sm:text-[13px] font-bold text-[var(--ink-primary)]">
               <BarChart2 className="w-3.5 h-3.5 text-[var(--brand-red)]" />
               <span>Statistik persebaran</span>
@@ -1449,14 +1554,18 @@ export function PengunjungUI({
             <button
               type="button"
               onClick={onToggleStatistics}
-              className="p-1 rounded-full text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
+              className="p-1 rounded-full text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--border-cream)] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] cursor-pointer"
+              title="Tutup Statistik"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
 
           {/* Content */}
-          <div className="flex-1 overflow-y-auto rintik-scroll p-3 space-y-2.5 text-xs">
+          <div
+            ref={setStatsScrollEl}
+            className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y rintik-scroll p-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-3 space-y-2.5 text-xs"
+          >
             {/* Total Count Display */}
             <div>
               <div className="text-[1.75rem] leading-none font-black text-[var(--brand-red)] tabular-nums">
@@ -1520,7 +1629,10 @@ export function PengunjungUI({
                   return (
                     <div
                       key={dist.nama}
-                      onClick={() => onSelectKecamatan(isCurrentSelected ? "Semua" : dist.nama)}
+                      onClick={() => {
+                        if (shouldSuppressStatsClick()) return;
+                        onSelectKecamatan(isCurrentSelected ? "Semua" : dist.nama);
+                      }}
                       className="cursor-pointer group"
                     >
                       <div className="flex justify-between text-[11.5px] mb-0.5">
@@ -1556,94 +1668,29 @@ export function PengunjungUI({
 
       {/* 6. BOTTOM-RIGHT CONTROLS: LAYER DRAWER & RECENTER */}
       <div
-        className={`absolute bottom-8 sm:bottom-9 pointer-events-auto flex-col items-end gap-2 z-20 ${
+        className={`absolute bottom-6 pointer-events-auto flex flex-col items-end gap-2 z-20 ${
           isStatisticsOpen
             ? "right-3 sm:right-[288px] md:right-[298px] xl:right-[308px]"
             : "right-3"
-        } ${
-          isLeftPanelOpen && sidebarState === "ROUTE" ? "hidden sm:flex" : "flex"
         }`}
       >
-        {/* Layer Peta Drawer (Map Pengunjung-6) */}
+        {/* Layer Peta & Legenda Drawer (Map Pengunjung-6) */}
         {isLayersOpen && (
-          <div className="bg-[var(--bg-surface-white)] rounded-2xl p-3.5 shadow-2xl border border-[var(--border-subtle)] w-56 mb-1 flex flex-col gap-2">
-            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-1.5">
-              <span className="text-xs font-bold text-[var(--ink-primary)] flex items-center gap-1.5">
-                <Layers className="w-3.5 h-3.5 text-[var(--brand-orange)]" />
-                <span>Layer peta</span>
-              </span>
-              <button
-                type="button"
-                onClick={onToggleLayers}
-                className="p-1 rounded-full text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            <div className="space-y-2 text-xs">
-              <label className="flex items-center gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={showUmkm}
-                  onChange={onToggleShowUmkm}
-                  className="rounded accent-[var(--brand-orange)]"
-                />
-                <span className="text-[var(--ink-secondary)] font-medium text-xs">Titik UMKM ({totalDatasetCount.toLocaleString("id-ID")})</span>
-              </label>
-
-              <label className="flex items-center gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={showWilayah}
-                  onChange={onToggleShowWilayah}
-                  className="rounded accent-[var(--brand-orange)]"
-                />
-                <span className="text-[var(--ink-secondary)] font-medium text-xs">Batas Administrasi</span>
-              </label>
-
-              <label className="flex items-center gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={showSekolah}
-                  onChange={onToggleShowSekolah}
-                  className="rounded accent-[var(--brand-orange)]"
-                />
-                <span className="text-[var(--ink-secondary)] font-medium text-xs">Sekolah & Kampus</span>
-              </label>
-
-              <label className="flex items-center gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={showJalan}
-                  onChange={onToggleShowJalan}
-                  className="rounded accent-[var(--brand-orange)]"
-                />
-                <span className="text-[var(--ink-secondary)] font-medium text-xs">Jaringan Jalan</span>
-              </label>
-
-              <label className="flex items-center gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={showPermukiman}
-                  onChange={onToggleShowPermukiman}
-                  className="rounded accent-[var(--brand-orange)]"
-                />
-                <span className="text-[var(--ink-secondary)] font-medium text-xs">Area Permukiman</span>
-              </label>
-
-              <Basemap
-                showOvertureBuildings={showOvertureBuildings}
-                onToggleOvertureBuildings={onToggleOvertureBuildings}
-                basemapStyle={basemapStyle}
-                onChangeBasemapStyle={onChangeBasemapStyle}
-              />
-            </div>
-
-            <div className="pt-1.5 text-[11px] text-[var(--ink-muted)] border-t border-[var(--border-subtle)]">
-              Layer Jalan dan Permukiman tampil sesuai validasi spasial.
-            </div>
-          </div>
+          <LayerPetaDrawer
+            variant="pengunjung"
+            totalUmkmCount={totalDatasetCount}
+            onClose={onToggleLayers}
+            showUmkm={showUmkm}
+            onToggleShowUmkm={onToggleShowUmkm}
+            showWilayah={showWilayah}
+            onToggleShowWilayah={onToggleShowWilayah}
+            showSekolah={showSekolah}
+            onToggleShowSekolah={onToggleShowSekolah}
+            showJalan={showJalan}
+            onToggleShowJalan={onToggleShowJalan}
+            showPermukiman={showPermukiman}
+            onToggleShowPermukiman={onToggleShowPermukiman}
+          />
         )}
 
         {/* Controls Container: Layer (atas) + Row [Lokasi Saya (kiri) | Zoom +/- (kanan)] */}
@@ -1656,7 +1703,9 @@ export function PengunjungUI({
               ? "bg-[var(--brand-orange)] text-[var(--ink-on-dark)] border-[var(--brand-orange)]"
               : "bg-[var(--bg-surface-white)] text-[var(--ink-primary)] border-[var(--border-subtle)] hover:bg-[var(--color-bg)]"
               }`}
-            title="Layer Peta"
+            title="Layer & Legenda Peta"
+            aria-label="Layer dan Legenda Peta"
+            aria-expanded={isLayersOpen}
           >
             <Layers className="w-4 h-4" />
           </button>
@@ -1697,20 +1746,34 @@ export function PengunjungUI({
       </div>
 
       {/* 7. BOTTOM-LEFT TOGGLE BUTTON FOR LEFT PANEL (Google Maps Style) */}
-      <div className={`absolute bottom-3 sm:bottom-3.5 left-3 pointer-events-auto z-20 ${(isLeftPanelOpen || isFilterOpen || isRadiusOpen) ? "hidden sm:block" : "block"}`}>
+      <div
+        className={`absolute bottom-6 left-3 pointer-events-auto z-20 ${
+          isFilterOpen || isRadiusOpen ? "hidden sm:block" : "block"
+        }`}
+      >
         <button
           type="button"
           onClick={onToggleLeftPanel}
-          className="w-9 h-9 rounded-full bg-[var(--bg-surface-white)] hover:bg-[var(--color-bg)] active:scale-[0.98] text-[var(--ink-primary)] shadow-lg border border-[var(--border-subtle)] flex items-center justify-center transition-colors focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] cursor-pointer"
+          aria-label={isLeftPanelOpen ? "Sembunyikan Daftar UMKM" : "Tampilkan Daftar UMKM"}
+          className="w-12 h-12 rounded-full bg-[var(--bg-surface-white)] hover:bg-[var(--color-bg)] active:scale-[0.98] text-[var(--ink-primary)] shadow-lg border border-[var(--border-subtle)] flex items-center justify-center transition-colors focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] cursor-pointer"
           title={isLeftPanelOpen ? "Sembunyikan Panel" : "Tampilkan Daftar UMKM"}
         >
           {isLeftPanelOpen ? (
-            <X className="w-4 h-4 text-[var(--brand-red)]" />
+            <X className="w-5 h-5 text-[var(--brand-red)]" />
           ) : (
-            <Store className="w-4 h-4 text-[var(--brand-red)]" />
+            <Store className="w-5 h-5 text-[var(--brand-red)]" />
           )}
         </button>
       </div>
+      {/* 8. MODAL PANDUAN RINGKAS (?) */}
+      <MapGuideModal
+        isOpen={isGuideOpen}
+        variant="pengunjung"
+        onClose={onCloseGuide}
+        onOpenLayers={() => {
+          if (!isLayersOpen) onToggleLayers();
+        }}
+      />
     </div>
   );
 }

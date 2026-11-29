@@ -1,9 +1,15 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
+import { Compass, MapPin } from "lucide-react";
 import { motion, AnimatePresence, type Variants } from "framer-motion";
 import { SplitLogo } from "./SplitLogo";
-import { scrollToLandingSection } from "./scrollNavigation";
+import { useSafeReducedMotion } from "./useSafeReducedMotion";
+import {
+  saveLandingReturnPosition,
+  scrollToLandingSection,
+} from "./scrollNavigation";
 
 interface MenuItem {
   id: string;
@@ -26,6 +32,7 @@ export function Navbar({
   isOpen: controlledIsOpen,
   setIsOpen: controlledSetIsOpen,
 }: NavbarProps) {
+  const prefersReducedMotion = useSafeReducedMotion();
   const [internalIsOpen, setInternalIsOpen] = useState(false);
   const [hoveredMenu, setHoveredMenu] = useState<string | null>(null);
 
@@ -228,6 +235,53 @@ export function Navbar({
                   );
                 })}
               </motion.nav>
+
+              {/* Shortcut Langsung ke Halaman Peta WebGIS */}
+              <motion.div
+                initial={prefersReducedMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 10 }}
+                animate={{
+                  opacity: 1,
+                  y: 0,
+                  transition: prefersReducedMotion
+                    ? { duration: 0 }
+                    : { duration: 0.4, delay: 0.28, ease: [0.16, 1, 0.3, 1] },
+                }}
+                exit={
+                  prefersReducedMotion
+                    ? { opacity: 1, y: 0, transition: { duration: 0 } }
+                    : { opacity: 0, y: 6, transition: { duration: 0.2 } }
+                }
+                className="w-full max-w-[440px] mx-auto mt-3 sm:mt-4 pt-3 sm:pt-3.5 border-t border-secondary/20 flex flex-col items-center gap-2"
+              >
+                <span className="text-[11px] sm:text-xs font-bold text-secondary/85">
+                  Langsung ke Peta Interaktif
+                </span>
+                <div className="flex flex-wrap items-center justify-center gap-2.5 w-full">
+                  <Link
+                    href="/map/pengunjung"
+                    onClick={() => {
+                      saveLandingReturnPosition("beranda");
+                      closeMenu();
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-4 py-1.5 rounded-full bg-surface-white hover:bg-bg-cream text-secondary font-bold text-xs sm:text-[13px] border border-secondary/25 shadow-sm active:scale-[0.98] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary whitespace-nowrap"
+                  >
+                    <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Jelajahi UMKM</span>
+                  </Link>
+
+                  <Link
+                    href="/map/calon-usaha"
+                    onClick={() => {
+                      saveLandingReturnPosition("beranda");
+                      closeMenu();
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-4 py-1.5 rounded-full bg-secondary hover:bg-brand-red-dark text-white font-bold text-xs sm:text-[13px] border border-secondary shadow-sm active:scale-[0.98] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black whitespace-nowrap"
+                  >
+                    <Compass className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Riset Lokasi Usaha</span>
+                  </Link>
+                </div>
+              </motion.div>
             </motion.div>
           </>
         )}

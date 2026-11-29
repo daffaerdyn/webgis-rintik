@@ -8,6 +8,7 @@ import { motion, type Variants } from "framer-motion";
 import { Compass, ArrowRight } from "lucide-react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { ScrollSmoother } from "gsap/ScrollSmoother";
 import { useGSAP } from "@gsap/react";
 import { usePortalTarget } from "./usePortalTarget";
 import { useSafeReducedMotion } from "./useSafeReducedMotion";
@@ -18,7 +19,7 @@ import {
 import { useScrollVersion } from "./SmoothScroll";
 
 if (typeof window !== "undefined") {
-  gsap.registerPlugin(ScrollTrigger, useGSAP);
+  gsap.registerPlugin(ScrollTrigger, ScrollSmoother, useGSAP);
 }
 
 interface StepItem {
@@ -161,6 +162,7 @@ export function StepsFooter({
         }
       );
 
+      const hasSmoother = Boolean(ScrollSmoother.get());
       const isTouchPrimary =
         ScrollTrigger.isTouch === 1 ||
         window.matchMedia("(hover: none) and (pointer: coarse)").matches;
@@ -176,8 +178,8 @@ export function StepsFooter({
         });
       }
 
-      // Master Pinned Timeline synced with native compositor position:fixed pinning
-      const HOLD = 0.6;
+      // Master Pinned Timeline synced with ScrollSmoother transform pinning
+      const HOLD = 0.75;
       const tl = gsap.timeline({
         scrollTrigger: {
           trigger: sectionRef.current,
@@ -188,20 +190,34 @@ export function StepsFooter({
               ? "bottom bottom"
               : "top top";
           },
-          end: () => (window.innerWidth < 768 ? "+=2200" : "+=3400"),
+          end: () => {
+            if (window.innerWidth < 768) return "+=2350";
+            if (window.innerWidth < 1024) return "+=2650";
+            return "+=2950";
+          },
           pin: true,
           pinSpacing: true,
-          anticipatePin: isTouchPrimary ? 0 : 1,
-          scrub: isTouchPrimary ? true : 0.2,
+          anticipatePin: hasSmoother || isTouchPrimary ? 0 : 1,
+          scrub: hasSmoother || isTouchPrimary ? true : 0.2,
           invalidateOnRefresh: true,
           refreshPriority: -1,
           onEnter: () => setOverlayVisible(true),
           onEnterBack: () => setOverlayVisible(true),
           onLeaveBack: () => setOverlayVisible(false),
-          onUpdate: (self) =>
-            setOverlayVisible(self.isActive || self.progress > 0),
-          onRefresh: (self) =>
-            setOverlayVisible(self.isActive || self.progress > 0),
+          onUpdate: (self) => {
+            setOverlayVisible(self.isActive || self.progress > 0);
+            if (footerRef.current) {
+              footerRef.current.style.pointerEvents =
+                self.progress >= 0.88 ? "auto" : "none";
+            }
+          },
+          onRefresh: (self) => {
+            setOverlayVisible(self.isActive || self.progress > 0);
+            if (footerRef.current) {
+              footerRef.current.style.pointerEvents =
+                self.progress >= 0.88 ? "auto" : "none";
+            }
+          },
         },
       });
 

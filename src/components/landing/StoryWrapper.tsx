@@ -50,6 +50,7 @@ export function StoryWrapper({
         trigger: wrapperRef.current,
         start: "top 90%",
         end: "bottom 15%",
+        refreshPriority: 0,
         onRefresh: (self) => {
           gsap.set(sphereEl, { autoAlpha: self.isActive ? 0.2 : 0 });
         },
@@ -79,6 +80,7 @@ export function StoryWrapper({
               end: "bottom top",
               scrub: true,
               invalidateOnRefresh: true,
+              refreshPriority: 0,
             },
           }
         );

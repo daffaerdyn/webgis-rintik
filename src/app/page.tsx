@@ -26,8 +26,8 @@ export default function HomePage() {
       />
       <div ref={setOverlayHost} id="landing-fixed-overlays" />
 
-      {/* Native Compositor Scroll Container (zero JS scroll hijacking) */}
-      <SmoothScroll>
+      {/* Weighted GSAP ScrollSmoother Container (smooth momentum across desktop, tablet & mobile) */}
+      <SmoothScroll isMenuOpen={isMenuOpen}>
         {/* Main Landing Page 8-Stage Choreography Flow */}
         <main className="w-full relative">
           {/* Stage 1: Hero Section with Logo & Menu Option inside Container */}
