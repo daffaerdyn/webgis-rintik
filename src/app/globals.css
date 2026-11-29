@@ -255,11 +255,17 @@ button:disabled, input:disabled, select:disabled, textarea:disabled {
   color: var(--ink-muted);
 }
 
-.maplibregl-ctrl-attrib.maplibregl-compact {
-  margin: 0 8px 8px 0;
+/* Nonaktifkan tombol (i) & fitur expand/collapse lisensi peta di semua ukuran layar */
+.maplibregl-ctrl-attrib-button,
+.maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button {
+  display: none !important;
 }
 
-/* Map Pengunjung: Centered small attribution pill at bottom without colliding with corner controls */
+.maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-inner {
+  display: block;
+}
+
+/* Map Pengunjung & Map Calon Usaha: Centered small attribution pill at bottom without colliding with corner controls */
 .rintik-attrib-bottom-center .maplibregl-ctrl-bottom-right {
   left: 50%;
   right: auto;
@@ -302,8 +308,4 @@ button:disabled, input:disabled, select:disabled, textarea:disabled {
 .rintik-attrib-bottom-center .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib a:hover {
   color: var(--ink-primary);
   text-decoration: underline;
-}
-
-.rintik-attrib-bottom-center .maplibregl-ctrl-attrib-button {
-  display: none;
 }

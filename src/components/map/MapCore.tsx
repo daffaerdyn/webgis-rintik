@@ -183,7 +183,7 @@ export function MapCore({
   maxZoom = BOGOR_COORDINATES.maxZoom,
   basemapStyle = "bright",
   showOvertureBuildings = true,
-  attributionVariant = "default",
+  attributionVariant = "bottom-center",
   className = "w-full h-full",
   style,
   children,
@@ -227,8 +227,7 @@ export function MapCore({
         [106.68, -6.72],
         [106.90, -6.46],
       ],
-      attributionControl:
-        attributionVariant === "bottom-center" ? { compact: false } : { compact: true },
+      attributionControl: { compact: false },
       dragRotate: false,
       pitchWithRotate: false,
       touchPitch: false,

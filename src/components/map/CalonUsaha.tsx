@@ -495,6 +495,7 @@ export function CalonUsaha() {
       <MapCore
         center={BOGOR_COORDINATES.center}
         zoom={BOGOR_COORDINATES.defaultZoom}
+        attributionVariant="bottom-center"
         onMapReady={(map) => {
           mapRef.current = map;
         }}

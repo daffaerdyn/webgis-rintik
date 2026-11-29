@@ -406,7 +406,7 @@ export function CalonUsahaUI({
       {/* 5. BOTTOM-CENTER FLOATING LEGEND & POPOVER PILIH TITIK LOKASI LAIN */}
       {candidatePoint && (
         <div
-          className={`absolute bottom-3 sm:bottom-3.5 pointer-events-none flex flex-col z-20 max-w-[calc(100vw-24px)] gap-2 ${
+          className={`absolute bottom-6 sm:bottom-7 pointer-events-none flex flex-col z-20 max-w-[calc(100vw-24px)] gap-2 ${
             isResultPanelOpen
               ? "left-3 right-[104px] items-start sm:right-auto sm:left-3 sm:translate-x-0 sm:items-start lg:left-1/2 lg:-translate-x-1/2 lg:items-center"
               : isLeftPanelOpen
@@ -981,7 +981,7 @@ export function CalonUsahaUI({
 
       {/* 8. BUTTON 'DAFTAR UMKM' DI SEBELAH KIRI BAWAH (DI ATAS BAR LEGENDA AGAR TIDAK BERTUMPUK) */}
       {isDaftarUmkmVisible && analysisData && (
-        <div className="absolute bottom-[70px] sm:bottom-14 left-3 pointer-events-auto z-20">
+        <div className="absolute bottom-[78px] sm:bottom-[68px] lg:bottom-6 left-3 pointer-events-auto z-20">
           <button
             type="button"
             onClick={() => {
@@ -999,7 +999,11 @@ export function CalonUsahaUI({
 
       {/* 9. BOTTOM-RIGHT CONTROLS: LAYER DRAWER & MAP ACTIONS (Persis seperti Peta Pengunjung) */}
       <div
-        className={`absolute bottom-8 sm:bottom-9 pointer-events-auto flex flex-col items-end gap-2 z-20 ${
+        className={`absolute pointer-events-auto flex flex-col items-end gap-2 z-20 ${
+          candidatePoint && isLeftPanelOpen && !isResultPanelOpen
+            ? "bottom-6 sm:bottom-[68px] lg:bottom-6"
+            : "bottom-6"
+        } ${
           isResultPanelOpen && analysisData
             ? "right-3 sm:right-[288px] lg:right-[298px] xl:right-[314px]"
             : "right-3"
