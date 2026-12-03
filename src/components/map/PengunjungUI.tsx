@@ -510,7 +510,7 @@ export function PengunjungUI({
               value={searchKeyword}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Cari UMKM, kelurahan, ke..."
-              className="w-full text-xs sm:text-[13px] bg-transparent outline-none text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] truncate"
+              className="w-full text-xs sm:text-[13px] bg-transparent outline-none focus:outline-none focus-visible:outline-none text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] truncate"
             />
             {searchKeyword && (
               <button

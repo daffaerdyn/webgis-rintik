@@ -217,7 +217,7 @@ export function LocationSearchControl({
                 onKeyDown={handleInputKeyDown}
                 placeholder="Cari kelurahan, jalan, sekolah..."
                 aria-label="Cari kelurahan, jalan, atau sekolah di Kota Bogor"
-                className="w-full text-xs bg-transparent outline-none text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] min-w-0"
+                className="w-full text-xs bg-transparent outline-none focus:outline-none focus-visible:outline-none text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] min-w-0"
               />
               {query && (
                 <button
@@ -265,7 +265,7 @@ export function LocationSearchControl({
           onKeyDown={handleInputKeyDown}
           placeholder="Cari kelurahan, jalan, sekolah..."
           aria-label="Cari kelurahan, jalan, atau sekolah di Kota Bogor"
-          className="w-full text-xs sm:text-[13px] bg-transparent outline-none text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] min-w-0 truncate"
+          className="w-full text-xs sm:text-[13px] bg-transparent outline-none focus:outline-none focus-visible:outline-none text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] min-w-0 truncate"
         />
         {query && (
           <button

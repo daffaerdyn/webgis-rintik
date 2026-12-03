@@ -804,7 +804,7 @@ export function CalonUsahaUI({
                     value={competitorSearchKeyword}
                     onChange={(e) => setCompetitorSearchKeyword(e.target.value)}
                     placeholder="Cari UMKM, kelurahan, ke..."
-                    className="w-full text-xs bg-transparent outline-none text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]"
+                    className="w-full text-xs bg-transparent outline-none focus:outline-none focus-visible:outline-none text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]"
                   />
                   {competitorSearchKeyword && (
                     <button
