@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect, useCallback, useId } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown } from "lucide-react";
+import { computeSelectMenuCoords, type MenuCoords } from "@/lib/selectPosition";
 
 export interface SelectOption<T extends string = string> {
   value: T;
@@ -44,14 +45,6 @@ export interface SelectProps<T extends string = string> {
   divideFirstOption?: boolean;
 }
 
-interface MenuCoords {
-  left: number;
-  width: number;
-  top?: number;
-  bottom?: number;
-  maxHeight: number;
-}
-
 /**
  * Dropdown modern berbasis Portal dengan satu lapisan permukaan bersih tanpa kotak di dalam kotak,
  * posisi adaptif, scrollbar tipis bertema, dan navigasi keyboard penuh.
@@ -86,6 +79,9 @@ export function Select<T extends string = string>({
 
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const highlightedIndexRef = useRef<number>(-1);
+  const shouldScrollIntoViewRef = useRef<boolean>(false);
   const listboxId = useId();
 
   const selectedOption = options.find((opt) => opt.value === value);
@@ -94,36 +90,26 @@ export function Select<T extends string = string>({
     const trigger = triggerRef.current;
     if (!trigger) return null;
     const rect = trigger.getBoundingClientRect();
-    const viewportW = window.innerWidth;
-    const viewportH = window.innerHeight;
-    const margin = 12;
-
-    const targetWidth = Math.min(
-      Math.max(rect.width, minMenuWidth ?? rect.width),
-      viewportW - margin * 2
+    const viewportW = Math.min(
+      window.innerWidth,
+      document.documentElement.clientWidth || window.innerWidth
     );
-    const left = Math.max(margin, Math.min(rect.left, viewportW - targetWidth - margin));
+    const viewportH = Math.min(
+      window.innerHeight,
+      document.documentElement.clientHeight || window.innerHeight
+    );
 
-    const spaceBelow = viewportH - rect.bottom - margin;
-    const spaceAbove = rect.top - margin;
-    const openUp = spaceBelow < 240 && spaceAbove > spaceBelow;
-
-    const availableSpace = openUp ? spaceAbove : spaceBelow;
-    const maxHeight = Math.min(360, Math.max(160, availableSpace - 6));
-
-    return openUp
-      ? {
-          left,
-          width: targetWidth,
-          bottom: viewportH - rect.top + 6,
-          maxHeight,
-        }
-      : {
-          left,
-          width: targetWidth,
-          top: rect.bottom + 6,
-          maxHeight,
-        };
+    return computeSelectMenuCoords({
+      rect: {
+        left: rect.left,
+        top: rect.top,
+        bottom: rect.bottom,
+        width: rect.width,
+      },
+      viewportWidth: viewportW,
+      viewportHeight: viewportH,
+      minMenuWidth,
+    });
   }, [minMenuWidth]);
 
   const setOpenState = useCallback(
@@ -140,12 +126,17 @@ export function Select<T extends string = string>({
     if (disabled) return;
     setCoords(computePosition());
     const currentIdx = options.findIndex((o) => o.value === value);
-    setHighlightedIndex(currentIdx >= 0 ? currentIdx : 0);
+    const nextIdx = currentIdx >= 0 ? currentIdx : 0;
+    highlightedIndexRef.current = nextIdx;
+    shouldScrollIntoViewRef.current = true;
+    setHighlightedIndex(nextIdx);
     setOpenState(true);
   }, [disabled, computePosition, options, value, setOpenState]);
 
   const closeMenu = useCallback(() => {
     setOpenState(false);
+    highlightedIndexRef.current = -1;
+    shouldScrollIntoViewRef.current = false;
     setHighlightedIndex(-1);
   }, [setOpenState]);
 
@@ -158,12 +149,19 @@ export function Select<T extends string = string>({
   };
 
   useEffect(() => {
+    highlightedIndexRef.current = highlightedIndex;
+  }, [highlightedIndex]);
+
+  useEffect(() => {
     if (!isOpen) return;
 
+    shouldScrollIntoViewRef.current = true;
     const rafId = window.requestAnimationFrame(() => {
       setCoords(computePosition());
       const currentIdx = options.findIndex((o) => o.value === value);
-      setHighlightedIndex(currentIdx >= 0 ? currentIdx : 0);
+      const nextIdx = currentIdx >= 0 ? currentIdx : 0;
+      highlightedIndexRef.current = nextIdx;
+      setHighlightedIndex(nextIdx);
     });
 
     const handlePointerDown = (e: PointerEvent) => {
@@ -184,26 +182,35 @@ export function Select<T extends string = string>({
       }
       if (e.key === "ArrowDown") {
         e.preventDefault();
+        if (options.length === 0) return;
+        shouldScrollIntoViewRef.current = true;
         setHighlightedIndex((prev) => (prev + 1) % options.length);
         return;
       }
       if (e.key === "ArrowUp") {
         e.preventDefault();
+        if (options.length === 0) return;
+        shouldScrollIntoViewRef.current = true;
         setHighlightedIndex((prev) => (prev <= 0 ? options.length - 1 : prev - 1));
         return;
       }
       if (e.key === "Home") {
         e.preventDefault();
+        if (options.length === 0) return;
+        shouldScrollIntoViewRef.current = true;
         setHighlightedIndex(0);
         return;
       }
       if (e.key === "End") {
         e.preventDefault();
+        if (options.length === 0) return;
+        shouldScrollIntoViewRef.current = true;
         setHighlightedIndex(options.length - 1);
         return;
       }
-      if ((e.key === "Enter" || e.key === " ") && highlightedIndex >= 0) {
-        const chosen = options[highlightedIndex];
+      const activeIdx = highlightedIndexRef.current;
+      if ((e.key === "Enter" || e.key === " ") && activeIdx >= 0) {
+        const chosen = options[activeIdx];
         if (chosen) {
           e.preventDefault();
           onChange(chosen.value);
@@ -237,7 +244,20 @@ export function Select<T extends string = string>({
       window.removeEventListener("resize", handleResize);
       window.removeEventListener("scroll", handleOuterScroll, true);
     };
-  }, [isOpen, options, highlightedIndex, value, onChange, closeMenu, computePosition]);
+  }, [isOpen, options, value, onChange, closeMenu, computePosition]);
+
+  useEffect(() => {
+    if (!isOpen || !coords || !shouldScrollIntoViewRef.current || highlightedIndex < 0) {
+      return;
+    }
+    const listEl = listRef.current;
+    if (!listEl) return;
+    shouldScrollIntoViewRef.current = false;
+    const optionEl = listEl.querySelector<HTMLElement>(
+      `[data-option-index="${highlightedIndex}"]`
+    );
+    optionEl?.scrollIntoView({ block: "nearest" });
+  }, [isOpen, coords, highlightedIndex]);
 
   const handleSelectOption = (val: T) => {
     onChange(val);
@@ -250,7 +270,7 @@ export function Select<T extends string = string>({
     const sizeClass =
       size === "sm"
         ? "px-2.5 py-1 text-xs gap-1.5"
-        : "w-full px-3 py-2 text-xs gap-2";
+        : "w-full px-2.5 py-2 text-xs gap-1.5";
 
     if (disabled) {
       return `${radiusClass} ${sizeClass} bg-[var(--track-cream)]/60 text-[var(--ink-muted)] border border-[var(--border-subtle)] cursor-not-allowed opacity-65`;
@@ -328,12 +348,13 @@ export function Select<T extends string = string>({
               width: `${coords.width}px`,
               top: coords.top !== undefined ? `${coords.top}px` : undefined,
               bottom: coords.bottom !== undefined ? `${coords.bottom}px` : undefined,
+              maxHeight: `${coords.maxHeight}px`,
               zIndex: 90,
             }}
             className="bg-[var(--bg-surface-white)] rounded-2xl border border-[var(--border-cream)] shadow-lg overflow-hidden flex flex-col animate-dropdown-in font-[var(--font-sans)]"
           >
             {menuTitle && (
-              <div className="px-4 pt-3 pb-2 border-b border-[var(--border-subtle)]">
+              <div className="px-4 pt-3 pb-2 border-b border-[var(--border-subtle)] shrink-0">
                 <span className="text-[11px] font-bold text-[var(--ink-muted)] block">
                   {menuTitle}
                 </span>
@@ -341,8 +362,8 @@ export function Select<T extends string = string>({
             )}
 
             <div
-              style={{ maxHeight: `${coords.maxHeight}px` }}
-              className="overflow-y-auto rintik-scroll py-1"
+              ref={listRef}
+              className="min-h-0 flex-initial overflow-y-auto overscroll-contain rintik-scroll py-1"
             >
               {options.map((opt, idx) => {
                 const isSelected = opt.value === value;
@@ -353,6 +374,7 @@ export function Select<T extends string = string>({
                     key={opt.value}
                     type="button"
                     role="option"
+                    data-option-index={idx}
                     aria-selected={isSelected}
                     onMouseEnter={() => setHighlightedIndex(idx)}
                     onClick={() => handleSelectOption(opt.value)}
@@ -446,7 +468,7 @@ export function Select<T extends string = string>({
             </div>
 
             {menuFooterNote && (
-              <div className="px-4 py-2 border-t border-[var(--border-subtle)] text-[11px] text-[var(--ink-muted)] leading-snug">
+              <div className="px-4 py-2 border-t border-[var(--border-subtle)] text-[11px] text-[var(--ink-muted)] leading-snug shrink-0">
                 {menuFooterNote}
               </div>
             )}

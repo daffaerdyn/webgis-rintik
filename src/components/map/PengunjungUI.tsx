@@ -373,7 +373,7 @@ export function PengunjungUI({
     () => [
       {
         value: "Semua",
-        triggerLabel: selectedKecamatan === "Semua" ? "Kelurahan: Pilih Kec." : "Kelurahan: Semua",
+        triggerLabel: selectedKecamatan === "Semua" ? "Pilih Kec. dulu" : "Kelurahan: Semua",
         label: "Semua Kelurahan",
         rightMeta: selectedKecamatan === "Semua" ? undefined : selectedKecamatan,
       },
@@ -602,7 +602,7 @@ export function PengunjungUI({
             {isFilterOpen && (
               <div
                 ref={filterModalRef}
-                className={`fixed sm:absolute inset-x-3 sm:inset-x-auto bottom-3 sm:bottom-auto sm:top-full sm:mt-1.5 bg-[var(--bg-surface-white)] rounded-2xl p-3.5 sm:p-4 shadow-lg border border-[var(--border-subtle)] sm:w-[350px] md:w-[375px] max-h-[80vh] sm:max-h-[82vh] overflow-y-auto rintik-scroll z-50 animate-dropdown-in flex flex-col gap-3 pointer-events-auto ${isLeftPanelOpen ? "sm:left-0 lg:left-0" : "sm:left-0"
+                className={`fixed sm:absolute inset-x-3 sm:inset-x-auto bottom-3 sm:bottom-auto sm:top-full sm:mt-1.5 bg-[var(--bg-surface-white)] rounded-2xl p-3.5 sm:p-4 shadow-lg border border-[var(--border-subtle)] sm:w-[372px] md:w-[408px] max-h-[80vh] sm:max-h-[82vh] overflow-y-auto rintik-scroll z-50 animate-dropdown-in flex flex-col gap-3 pointer-events-auto ${isLeftPanelOpen ? "sm:left-0 lg:left-0" : "sm:left-0"
                   }`}
               >
                 {/* Header with Title + Live Result + Reset */}
@@ -688,7 +688,7 @@ export function PengunjungUI({
                       ariaLabel="Filter Kecamatan"
                       isActive={selectedKecamatan !== "Semua"}
                       divideFirstOption={true}
-                      minMenuWidth={220}
+                      minMenuWidth={250}
                     />
 
                     <Select
@@ -705,7 +705,7 @@ export function PengunjungUI({
                       disabled={selectedKecamatan === "Semua"}
                       isActive={selectedKelurahan !== "Semua"}
                       divideFirstOption={true}
-                      minMenuWidth={205}
+                      minMenuWidth={250}
                     />
                   </div>
                 </div>
@@ -731,7 +731,7 @@ export function PengunjungUI({
                       ariaLabel="Filter Rentang Harga"
                       isActive={priceFilter !== "all"}
                       divideFirstOption={true}
-                      minMenuWidth={270}
+                      minMenuWidth={315}
                     />
 
                     <Select
@@ -743,7 +743,7 @@ export function PengunjungUI({
                       ariaLabel="Filter Tingkat Rating"
                       isActive={ratingFilter !== "all"}
                       divideFirstOption={true}
-                      minMenuWidth={235}
+                      minMenuWidth={248}
                     />
                   </div>
                 </div>
